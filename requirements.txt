@@ -1,0 +1,17 @@
+# Python 3.11. Install the PyTorch build for your GPU first, e.g. CUDA 13.0:
+#   pip install torch==2.14.0 --index-url https://download.pytorch.org/whl/cu130
+torch==2.14.0
+numpy==2.4.6
+pandas==3.1.2
+scikit-learn==1.9.1
+pydantic-settings==2.16.4
+langchain-core==1.9.3
+
+# notebooks
+matplotlib==3.11.2
+seaborn==0.13.2
+ipykernel==7.4.0
+nbconvert==7.17.2
+
+# tests
+pytest==9.2.0

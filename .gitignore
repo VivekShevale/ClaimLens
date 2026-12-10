@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+build/
+
+# Virtual environments
+.venv/
+venv/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Data: downloaded and rebuilt with scripts/download_data.py (CT22 tweets must not be redistributed)
+data/**
+!data/README.md
+
+# Models: trained by the notebooks; the final model is shared as a GitHub release asset
+models/
+
+# Secrets and logs
+.env
+*.env
+logs/
