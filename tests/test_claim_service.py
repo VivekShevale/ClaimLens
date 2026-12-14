@@ -12,18 +12,6 @@ SPEECH = (
 )
 
 
-def test_split_sentences_keeps_abbreviations_and_drops_fragments() -> None:
-    text = "The U.S. economy grew by 3 percent last year. Thanks! Unemployment fell to 4.5% in 2015."
-    assert ClaimService.split_sentences(text) == [
-        "The U.S. economy grew by 3 percent last year.",
-        "Unemployment fell to 4.5% in 2015.",
-    ]
-
-
-def test_split_sentences_handles_empty_text() -> None:
-    assert ClaimService.split_sentences("") == []
-
-
 @pytest.mark.skipif(not FINAL_MODEL.exists(), reason="final model not trained or downloaded")
 def test_find_claims_ranks_factual_claims_above_pleasantries() -> None:
     claims = ClaimService.find_claims(SPEECH, min_check_worthy=0.0, top_k=None)

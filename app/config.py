@@ -1,4 +1,4 @@
-from pydantic import field_validator
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.enums import LogLevel
@@ -10,6 +10,9 @@ class Settings(BaseSettings):
 
     log_level: LogLevel = LogLevel.INFO
     log_to_file: bool = False
+    tavily_api_key: SecretStr | None = None
+    http_timeout_seconds: float = 15.0
+    wikipedia_contact: str = ""
 
     @field_validator("log_level", mode="before")
     @classmethod

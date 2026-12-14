@@ -6,8 +6,8 @@ ClaimLens reads a piece of text (a speech, an article, a social media post) and:
 
 1. **Finds the claims** — a BiLSTM classifier, trained from scratch, scores every sentence as *non-factual*,
    *unimportant factual* or *check-worthy*. ✅ done
-2. **Checks them against evidence** — a natural-language-inference model decides whether evidence *supports*,
-   *refutes* or *doesn't settle* a claim. ✅ model ready, 🔜 retrieval next
+2. **Checks them against evidence** — searches Wikipedia and the web, keeps the most relevant sentences and lets a
+   natural-language-inference model decide whether they *support* or *refute* the claim. ✅ done
 3. **Reports a verdict with citations** — an agent loop that plans, searches and explains. 🔜 planned
 
 ## Claim filter: results
@@ -50,12 +50,18 @@ score. Its main mistake is calling unrelated evidence a contradiction (NOT ENOUG
 ```
 ClaimLens/
 ├── app/                        the application package (import as app.…)
-│   ├── ml/                     ✅ own model: BiLSTM, GloVe-style tokeniser, ClaimClassifier loader
-│   ├── schemas/                pydantic input schemas (tool arguments)
+│   ├── ml/                     ✅ BiLSTM + ClaimClassifier (own model), PairClassifier (NLI and reranker loader)
+│   ├── schemas/                pydantic schemas: tool arguments and results
 │   ├── services/               business logic
-│   │   └── claim_service.py    ✅ split text into sentences, score them with the BiLSTM, rank them
+│   │   ├── claim_service.py    ✅ split text into sentences, score them with the BiLSTM, rank them
+│   │   ├── wikipedia_service.py  ✅ Wikipedia search and page text (MediaWiki API)
+│   │   ├── web_search_service.py ✅ web search through Tavily
+│   │   ├── rerank_service.py   ✅ cross-encoder: most relevant sentences for a claim
+│   │   ├── nli_service.py      ✅ NLI: does a sentence support or refute the claim?
+│   │   └── evidence_service.py ✅ search → sentences → rerank → NLI → verdict with citations
 │   ├── tools/                  LangChain tools bound to the agent; they call the services
-│   │   └── claim_tools.py      ✅ find_claims tool
+│   │   ├── claim_tools.py      ✅ find_claims tool
+│   │   └── evidence_tools.py   ✅ check_claim tool
 │   ├── agent/                  🔜 LangGraph-style state, nodes and graph
 │   ├── api/                    🔜 CLI and web demo entry points
 │   ├── utils/                  log_utils.py (logging), text_utils.py (mojibake, quotes, tweets)
@@ -70,7 +76,7 @@ ClaimLens/
 │   ├── prepare_ct22.py
 │   ├── prepare_fever.py
 │   ├── build_glove_subset.py
-│   └── download_nli_model.py   ready-made NLI model, pinned revision
+│   └── download_models.py      ready-made NLI and reranker models, pinned revisions
 ├── notebooks/                  model experiments, in order
 │   ├── 01_bilstm_training.ipynb        v1: BiLSTM from scratch
 │   ├── 02_bilstm_glove.ipynb           v2/v3: GloVe embeddings, GloVe-style tokeniser
@@ -93,10 +99,12 @@ python -m venv .venv
 pip install torch==2.14.0 --index-url https://download.pytorch.org/whl/cu130   # or the CPU build
 pip install -r requirements.txt
 copy .env.example .env            # Linux/macOS: cp .env.example .env
+# then set WIKIPEDIA_CONTACT (your repo URL or email: Wikipedia requires it)
+# and optionally TAVILY_API_KEY (free at tavily.com; without it web search runs keyless with a low limit)
 
-# 2. Data (ClaimBuster + CT22 tweets + FEVER + GloVe subset) and the NLI model (369 MB)
+# 2. Data (ClaimBuster + CT22 tweets + FEVER + GloVe subset) and the NLI + reranker models (460 MB)
 python -m scripts.download_data --glove
-python -m scripts.download_nli_model
+python -m scripts.download_models
 
 # 3. Tests
 python -m pytest
@@ -114,6 +122,15 @@ find_claims.invoke({"text": "Thank you all for coming. Unemployment has doubled 
 # [{'sentence': 'Unemployment has doubled since 2019 and ...', 'p_check_worthy': 0.999, 'p_factual': 1.0}]
 ```
 
+Check a claim against Wikipedia and web evidence:
+
+```python
+from app.tools.evidence_tools import check_claim
+
+check_claim.invoke({"claim": "The Eiffel Tower is in Berlin."})
+# {'claim': ..., 'verdict': 'refuted', 'evidence': [{'text': ..., 'url': ..., 'stance': 'REFUTES', 'p_refutes': ...}]}
+```
+
 ## Trained model
 
 Models are not committed. The final v4 model is attached to the GitHub release; put both files in `models/`:
@@ -123,7 +140,7 @@ Models are not committed. The final v4 model is attached to the GitHub release; 
 | `bilstm_combined_classifier.pt` | weights, training config and label names |
 | `vocab_combined.json` | word list (index = embedding row) |
 
-The NLI model is not ours: `python -m scripts.download_nli_model` puts
+The NLI model is not ours: `python -m scripts.download_models` puts
 [MoritzLaurer/DeBERTa-v3-base-mnli-fever-anli](https://huggingface.co/MoritzLaurer/DeBERTa-v3-base-mnli-fever-anli)
 (MIT) in `models/nli_deberta_base/`.
 

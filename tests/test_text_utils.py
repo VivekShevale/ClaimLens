@@ -41,3 +41,15 @@ def test_clean_tweet_turns_lost_characters_into_apostrophes() -> None:
 ])
 def test_detokenize_ptb_restores_plain_text(ptb: str, plain: str) -> None:
     assert TextUtils.detokenize_ptb(ptb) == plain
+
+
+def test_split_sentences_keeps_abbreviations_and_drops_fragments() -> None:
+    text = "The U.S. economy grew by 3 percent last year. Thanks! Unemployment fell to 4.5% in 2015."
+    assert TextUtils.split_sentences(text, 4) == [
+        "The U.S. economy grew by 3 percent last year.",
+        "Unemployment fell to 4.5% in 2015.",
+    ]
+
+
+def test_split_sentences_handles_empty_text() -> None:
+    assert TextUtils.split_sentences("", 4) == []

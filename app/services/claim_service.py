@@ -6,7 +6,7 @@ from operator import attrgetter
 
 import torch
 
-from app.constants import MIN_SENTENCE_WORDS, SCORE_DECIMALS, SENTENCE_END
+from app.constants import MIN_SENTENCE_WORDS, SCORE_DECIMALS
 from app.enums import ClaimLabel
 from app.ml import ClaimClassifier
 from app.paths import FINAL_MODEL, FINAL_VOCAB
@@ -36,11 +36,6 @@ class ClaimService:
         return ClaimClassifier(FINAL_MODEL, FINAL_VOCAB, device)
 
     @staticmethod
-    def split_sentences(text: str) -> list[str]:
-        sentences = (sentence.strip() for sentence in SENTENCE_END.split(TextUtils.clean_text(text)))
-        return [sentence for sentence in sentences if len(sentence.split()) >= MIN_SENTENCE_WORDS]
-
-    @staticmethod
     def score_sentences(sentences: list[str]) -> list[Claim]:
         classifier = ClaimService.get_classifier()
         try:
@@ -60,7 +55,7 @@ class ClaimService:
     @staticmethod
     def find_claims(text: str, min_check_worthy: float, top_k: int | None) -> list[Claim]:
         """Return sentences with P(check-worthy) >= min_check_worthy, best first."""
-        sentences = ClaimService.split_sentences(text)
+        sentences = TextUtils.split_sentences(text, MIN_SENTENCE_WORDS)
         if not sentences:
             return []
         scored = ClaimService.score_sentences(sentences)

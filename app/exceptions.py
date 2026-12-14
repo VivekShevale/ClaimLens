@@ -9,9 +9,9 @@ class AppException(Exception):
 
 
 class ModelUnavailableError(AppException):
-    """The claim filter model or vocabulary cannot be loaded."""
+    """A model or its vocabulary cannot be loaded."""
 
-    def __init__(self, message: str = "The claim filter model is not available.") -> None:
+    def __init__(self, message: str = "A model is not available.") -> None:
         super().__init__(message, status_code=503, error_code="MODEL_UNAVAILABLE")
 
 
@@ -27,3 +27,38 @@ class DownloadError(AppException):
 
     def __init__(self, message: str = "A dataset could not be downloaded.") -> None:
         super().__init__(message, status_code=502, error_code="DOWNLOAD_FAILED")
+
+
+class ServiceUnavailableError(AppException):
+    """An external service cannot be reached."""
+
+    def __init__(self, message: str = "The service is temporarily unavailable. Please try again later.") -> None:
+        super().__init__(message, status_code=503, error_code="SERVICE_UNAVAILABLE")
+
+
+class ServiceTimeoutError(AppException):
+    """An external service took too long to answer."""
+
+    def __init__(self, message: str = "The service took too long to answer. Please try again later.") -> None:
+        super().__init__(message, status_code=504, error_code="SERVICE_TIMEOUT")
+
+
+class UpstreamServiceError(AppException):
+    """An external service answered with an error."""
+
+    def __init__(self, message: str = "An external service returned an error.") -> None:
+        super().__init__(message, status_code=502, error_code="UPSTREAM_ERROR")
+
+
+class SearchLimitError(AppException):
+    """The web search provider's usage limit was reached."""
+
+    def __init__(self, message: str = "The web search limit was reached. Please try again later.") -> None:
+        super().__init__(message, status_code=429, error_code="SEARCH_LIMIT_REACHED")
+
+
+class SearchNotConfiguredError(AppException):
+    """A search source is missing a required setting."""
+
+    def __init__(self, message: str = "Evidence search is not configured. Set WIKIPEDIA_CONTACT in .env.") -> None:
+        super().__init__(message, status_code=503, error_code="SEARCH_NOT_CONFIGURED")

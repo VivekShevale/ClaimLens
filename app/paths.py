@@ -29,3 +29,6 @@ FINAL_VOCAB = MODELS_DIR / "vocab_combined.json"
 # NLI model: ready-made DeBERTa-v3-base (MNLI + FEVER + ANLI), evaluated in notebooks/05_nli_fever.ipynb.
 NLI_MODEL_DIR = MODELS_DIR / "nli_deberta_base"
 NLI_EVAL_CSV = REPORTS_DIR / "nli_fever_eval.csv"
+
+# Cross-encoder that ranks evidence sentences by relevance to a claim.
+RERANKER_MODEL_DIR = MODELS_DIR / "reranker_minilm"

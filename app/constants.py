@@ -106,5 +106,38 @@ NLI_LABEL_OF_MODEL = {
     "neutral": FeverLabel.NOT_ENOUGH_INFO,
 }
 
+RERANKER_MODEL_NAME = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+RERANKER_MODEL_REVISION = "233902d25c440f23af6f7d6e94d2946bac0bee0a"
+RERANKER_MODEL_FILES = [
+    "config.json",
+    "model.safetensors",
+    "tokenizer.json",
+    "tokenizer_config.json",
+    "special_tokens_map.json",
+    "vocab.txt",
+    "README.md",
+]
+
+NLI_MAX_TOKENS = 256
+RERANK_MAX_TOKENS = 256
+MODEL_BATCH_SIZE = 32
+
+EVIDENCE_MIN_CONFIDENCE = 0.8
+# Off-topic evidence is often misread as a contradiction, so one refuting passage must be very sure.
+SINGLE_REFUTE_MIN_CONFIDENCE = 0.95
+MIN_REFUTING_PASSAGES = 2
+# When evidence points both ways, a side wins only with this many times the other side's passages.
+MAJORITY_RATIO = 2
+MIN_EVIDENCE_WORDS = 5
+MAX_SENTENCES_PER_DOCUMENT = 300
+MAX_EVIDENCE_WORDS = 80
+
+WIKIPEDIA_API_URL = "https://en.wikipedia.org/w/api.php"
+WIKIPEDIA_PAGE_URL = "https://en.wikipedia.org/wiki/{}"
+WIKIPEDIA_SEARCH_LIMIT = 3
+WEB_SEARCH_MAX_RESULTS = 5
+# Format required by the Wikimedia User-Agent policy: name/version (contact) library/version.
+WIKIPEDIA_USER_AGENT = "ClaimLensBot/0.1 ({}) httpx/{}"
+
 GLOVE_MEMBER = "glove.6B.300d.txt"
 GLOVE_TOP_N = 50_000

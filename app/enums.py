@@ -39,3 +39,19 @@ class Ct22Subtask(str, Enum):
 
     CLAIM = "claim"
     CHECKWORTHY = "checkworthy"
+
+
+class EvidenceSource(str, Enum):
+    """Where evidence passages are searched for."""
+
+    WIKIPEDIA = "wikipedia"
+    WEB = "web"
+
+
+class Verdict(str, Enum):
+    """Final verdict on a claim after weighing all evidence."""
+
+    SUPPORTED = "supported"
+    REFUTED = "refuted"
+    CONFLICTING = "conflicting"
+    NOT_ENOUGH_EVIDENCE = "not enough evidence"

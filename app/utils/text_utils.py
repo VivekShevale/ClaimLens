@@ -1,4 +1,4 @@
-"""Text cleaning shared by the data scripts and the agent: mojibake, quotes, accents, tweets, FEVER text."""
+"""Text cleaning shared by the data scripts and the agent: mojibake, quotes, accents, sentences, tweets, FEVER."""
 
 import html
 import re
@@ -15,6 +15,7 @@ from app.constants import (
     PTB_TOKEN_RE,
     PTB_TOKENS,
     QUOTE_MAP,
+    SENTENCE_END,
     URL_RE,
     WHITESPACE_RE,
 )
@@ -64,6 +65,12 @@ class TextUtils:
         text = text.translate(QUOTE_MAP).replace("Â", " ")
         text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
         return WHITESPACE_RE.sub(" ", text).strip()
+
+    @staticmethod
+    def split_sentences(text: str, min_words: int) -> list[str]:
+        """Clean text and split it into sentences of at least min_words words."""
+        sentences = (sentence.strip() for sentence in SENTENCE_END.split(TextUtils.clean_text(text)))
+        return [sentence for sentence in sentences if len(sentence.split()) >= min_words]
 
     @staticmethod
     def clean_tweet(text: str) -> str:

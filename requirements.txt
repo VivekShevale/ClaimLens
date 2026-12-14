@@ -8,6 +8,8 @@ pydantic-settings==2.16.4
 langchain-core==1.9.3
 transformers==5.26.0
 huggingface-hub==2.6.0
+httpx==0.29.0
+tavily-python==0.8.5
 sentencepiece==0.2.3
 protobuf==7.37.0
 sacremoses==0.2.0
