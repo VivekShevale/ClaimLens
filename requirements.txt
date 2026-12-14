@@ -6,6 +6,11 @@ pandas==3.1.2
 scikit-learn==1.9.1
 pydantic-settings==2.16.4
 langchain-core==1.9.3
+transformers==5.26.0
+huggingface-hub==2.6.0
+sentencepiece==0.2.3
+protobuf==7.37.0
+sacremoses==0.2.0
 
 # notebooks
 matplotlib==3.11.2

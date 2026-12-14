@@ -1,0 +1,5 @@
+model,split,accuracy,macro_f1
+claim-only TF-IDF,val,0.5596,0.5643
+claim-only TF-IDF,test,0.5383,0.5428
+DeBERTa-v3-base NLI,val,0.8334,0.8371
+DeBERTa-v3-base NLI,test,0.8191,0.8228

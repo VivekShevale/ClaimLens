@@ -32,3 +32,12 @@ def test_clean_tweet_removes_links_mentions_hashtags_and_entities() -> None:
 
 def test_clean_tweet_turns_lost_characters_into_apostrophes() -> None:
     assert TextUtils.clean_tweet("i�m not") == "i'm not"
+
+
+@pytest.mark.parametrize("ptb, plain", [
+    ("Jackie -LRB-2016 film-RRB-", "Jackie (2016 film)"),
+    ("He said `` hi '' -LRB- in 2016 -RRB- , and it 's 145,170 .", 'He said "hi" (in 2016), and it\'s 145,170.'),
+    ("See -LSB- 1 -RSB- ; done", "See [1]; done"),
+])
+def test_detokenize_ptb_restores_plain_text(ptb: str, plain: str) -> None:
+    assert TextUtils.detokenize_ptb(ptb) == plain

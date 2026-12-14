@@ -50,3 +50,21 @@ Per-seed results: [`combined_vs_debates_runs.csv`](combined_vs_debates_runs.csv)
 
 **Lesson:** extra data only helps when its labels mean the same thing as yours. Two of the three candidates would
 have made the model worse while looking like "more data".
+
+# Evidence check (NLI): results — `notebooks/05_nli_fever.ipynb`
+
+Ready-made `MoritzLaurer/DeBERTa-v3-base-mnli-fever-anli` (pinned revision), FEVER gold-evidence splits.
+Per-split numbers: [`nli_fever_eval.csv`](nli_fever_eval.csv).
+
+| Model | Val accuracy | Val macro F1 | Test accuracy | Test macro F1 |
+|---|---|---|---|---|
+| Biggest class only | — | — | 0.403 | — |
+| Claim only (TF-IDF + logistic regression) | 0.560 | 0.564 | 0.538 | 0.543 |
+| **DeBERTa-v3-base NLI** | **0.833** | **0.837** | **0.819** | **0.823** |
+
+Test breakdown: SUPPORTS F1 0.898, REFUTES 0.802, NOT ENOUGH INFO 0.769. The largest error is NOT ENOUGH INFO
+predicted as REFUTES (1,617 of 6,456).
+
+* **Evidence goes first.** With claim and evidence swapped, macro F1 drops to 0.528 (SUPPORTS recall 0.11).
+* **Not a clean held-out score:** the model was trained on FEVER-NLI, built from the same FEVER claims.
+* **Fine-tuning our own model was dropped:** training DeBERTa-v3-small ran out of system memory on this laptop.

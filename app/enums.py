@@ -17,6 +17,14 @@ class DataSplit(str, Enum):
     TEST = "test"
 
 
+class FeverLabel(str, Enum):
+    """FEVER verdicts, in NLI model output order."""
+
+    SUPPORTS = "SUPPORTS"
+    REFUTES = "REFUTES"
+    NOT_ENOUGH_INFO = "NOT ENOUGH INFO"
+
+
 class LogLevel(str, Enum):
     """Logging levels allowed in LOG_LEVEL."""
 

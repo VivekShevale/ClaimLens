@@ -1,6 +1,6 @@
 import re
 
-from app.enums import Ct22Subtask, DataSplit
+from app.enums import Ct22Subtask, DataSplit, FeverLabel
 from app.paths import CT22_CHECKWORTHY_CSV, CT22_CLAIM_CSV
 
 # The ClaimBuster transcripts used >= and <= signs as opening and closing quote marks.
@@ -70,6 +70,41 @@ CT22_SPLIT_OF = {
 }
 CT22_OUTPUT_CSV = {Ct22Subtask.CLAIM: CT22_CLAIM_CSV, Ct22Subtask.CHECKWORTHY: CT22_CHECKWORTHY_CSV}
 MIN_TWEET_WORDS = 3
+
+FEVER_URL = "https://huggingface.co/datasets/copenlu/fever_gold_evidence/resolve/main/{}"
+# FEVER file -> our split; the labelled test file is never used for training or tuning.
+FEVER_LABEL_IDS = {label.value: index for index, label in enumerate(FeverLabel)}
+FEVER_SPLIT_OF = {"train.jsonl": DataSplit.TRAIN, "valid.jsonl": DataSplit.VAL, "test.jsonl": DataSplit.TEST}
+# Penn Treebank escapes used in FEVER's Wikipedia text.
+PTB_TOKENS = {
+    "-LRB-": "(",
+    "-RRB-": ")",
+    "-LSB-": "[",
+    "-RSB-": "]",
+    "-LCB-": "{",
+    "-RCB-": "}",
+    "``": '"',
+    "''": '"',
+}
+PTB_TOKEN_RE = re.compile("|".join(re.escape(token) for token in PTB_TOKENS))
+
+NLI_MODEL_NAME = "MoritzLaurer/DeBERTa-v3-base-mnli-fever-anli"
+NLI_MODEL_REVISION = "6f5cf0a2b59cabb106aca4c287eed12e357e90eb"
+NLI_MODEL_FILES = [
+    "config.json",
+    "model.safetensors",
+    "spm.model",
+    "tokenizer.json",
+    "tokenizer_config.json",
+    "special_tokens_map.json",
+    "added_tokens.json",
+    "README.md",
+]
+NLI_LABEL_OF_MODEL = {
+    "entailment": FeverLabel.SUPPORTS,
+    "contradiction": FeverLabel.REFUTES,
+    "neutral": FeverLabel.NOT_ENOUGH_INFO,
+}
 
 GLOVE_MEMBER = "glove.6B.300d.txt"
 GLOVE_TOP_N = 50_000

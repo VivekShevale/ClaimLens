@@ -1,14 +1,19 @@
-"""Text cleaning shared by the data scripts and the agent: mojibake, quotes, accents, tweets."""
+"""Text cleaning shared by the data scripts and the agent: mojibake, quotes, accents, tweets, FEVER text."""
 
 import html
 import re
 import unicodedata
+from functools import lru_cache
+
+from sacremoses import MosesDetokenizer
 
 from app.constants import (
     BROKEN_SEQUENCES,
     MENTION_RE,
     MOJIBAKE_MAX_PASSES,
     NON_ASCII_RUN,
+    PTB_TOKEN_RE,
+    PTB_TOKENS,
     QUOTE_MAP,
     URL_RE,
     WHITESPACE_RE,
@@ -70,3 +75,19 @@ class TextUtils:
         text = MENTION_RE.sub(" ", text)
         text = text.replace("#", " ")
         return TextUtils.clean_text(text)
+
+    @staticmethod
+    @lru_cache(maxsize=1)
+    def get_detokenizer() -> MosesDetokenizer:
+        """Create the English detokeniser once."""
+        return MosesDetokenizer(lang="en")
+
+    @staticmethod
+    def ptb_token_match(match: re.Match[str]) -> str:
+        return f" {PTB_TOKENS[match.group()]} "
+
+    @staticmethod
+    def detokenize_ptb(text: str) -> str:
+        """Turn Penn Treebank text back into normal text: '-LRB- 2016 -RRB- ,' -> '(2016),'."""
+        text = PTB_TOKEN_RE.sub(TextUtils.ptb_token_match, str(text))
+        return TextUtils.clean_text(TextUtils.get_detokenizer().detokenize(text.split()))

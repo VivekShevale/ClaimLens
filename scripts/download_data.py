@@ -17,18 +17,17 @@ from app.constants import (
     CT22_URL,
     DOWNLOAD_TIMEOUT_SECONDS,
     DOWNLOAD_USER_AGENT,
+    FEVER_SPLIT_OF,
+    FEVER_URL,
     GLOVE_URL,
     ZENODO_URL,
 )
 from app.enums import Ct22Subtask
 from app.exceptions import DataFileError, DownloadError
-from app.paths import CLAIMBUSTER_RAW, CT22_RAW, ROOT
+from app.paths import CLAIMBUSTER_RAW, CT22_RAW, FEVER_RAW, ROOT
 from app.utils.log_utils import LogUtils
 
 logger = LogUtils.get_logger(__name__)
-
-
-CT22_FILE_CODES ={Ct22Subtask.CLAIM: "1B_claim", Ct22Subtask.CHECKWORTHY: "1A_checkworthy"}
 
 
 def list_files() -> list[tuple[str, Path, str | None]]:
@@ -41,6 +40,7 @@ def list_files() -> list[tuple[str, Path, str | None]]:
         files.append((CT22_URL.format(f"CT22_english_{code}.zip"), folder / f"CT22_english_{code}.zip", None))
         gold = f"CT22_english_{code}_test_gold.zip"
         files.append((CT22_URL.format(f"test%2F{gold}"), folder / gold, None))
+    files += [(FEVER_URL.format(name), FEVER_RAW / name, None) for name in FEVER_SPLIT_OF]
     return files
 
 
@@ -114,6 +114,7 @@ def main() -> None:
     run_script("scripts.prepare_claimbuster")
     for subtask in Ct22Subtask:
         run_script("scripts.prepare_ct22", subtask.value)
+    run_script("scripts.prepare_fever")
     if args.glove:
         download_glove()
 
