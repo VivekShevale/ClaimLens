@@ -13,6 +13,10 @@ class Settings(BaseSettings):
     tavily_api_key: SecretStr | None = None
     http_timeout_seconds: float = 15.0
     wikipedia_contact: str = ""
+    google_api_key: SecretStr | None = None
+    llm_model: str = "gemini-2.5-flash"
+    llm_timeout_seconds: float = 60.0
+    llm_max_retries: int = 2
 
     @field_validator("log_level", mode="before")
     @classmethod

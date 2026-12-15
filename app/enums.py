@@ -55,3 +55,4 @@ class Verdict(str, Enum):
     REFUTED = "refuted"
     CONFLICTING = "conflicting"
     NOT_ENOUGH_EVIDENCE = "not enough evidence"
+    NOT_CHECKED = "could not be checked"

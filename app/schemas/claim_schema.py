@@ -1,14 +1,10 @@
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
 
-class FindClaimsRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class SentenceClaims(BaseModel):
+    index: int = Field(description="The number of the sentence these claims come from.")
+    claims: list[str] = Field(description="The sentence's checkable facts, each a full sentence standing on its own.")
 
-    text: str = Field(min_length=1, description="The text to search for claims.")
-    min_check_worthy: float = Field(
-        default=0.5,
-        ge=0,
-        le=1,
-        description="Lowest check-worthiness to keep, 0 to 1. Use about 0.3 for short posts.",
-    )
-    top_k: int | None = Field(default=None, ge=1, description="Keep at most this many claims.")
+
+class RewrittenClaims(BaseModel):
+    sentences: list[SentenceClaims] = Field(description="One entry for every numbered sentence, in order.")

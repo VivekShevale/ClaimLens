@@ -1,19 +1,41 @@
-"""Evidence check: search for a claim, keep the most relevant sentences and weigh them with NLI."""
+"""Evidence check for one claim: search, keep the most relevant sentences, weigh them with NLI."""
+
+from operator import itemgetter
 
 import torch
 
 from app.constants import (
     EVIDENCE_MIN_CONFIDENCE,
+    HEADING_MARKS,
     MAJORITY_RATIO,
+    MAX_CLAIM_CHARS,
     MAX_EVIDENCE_WORDS,
     MAX_SENTENCES_PER_DOCUMENT,
     MIN_EVIDENCE_WORDS,
     MIN_REFUTING_PASSAGES,
+    QUOTED_CLAIM_OVERLAP,
+    QUOTED_SPAN_OVERLAP,
+    QUOTED_SPAN_RE,
     SCORE_DECIMALS,
     SINGLE_REFUTE_MIN_CONFIDENCE,
+    STOPWORDS,
+    WORD_RE,
 )
 from app.enums import EvidenceSource, FeverLabel, Verdict
-from app.schemas.evidence_schema import ClaimCheckResult, EvidencePassage, SourceDocument
+from app.exceptions import (
+    SearchLimitError,
+    SearchNotConfiguredError,
+    ServiceTimeoutError,
+    ServiceUnavailableError,
+    UpstreamServiceError,
+)
+from app.schemas.evidence_schema import (
+    ClaimCheckResult,
+    ClaimEvidence,
+    EvidencePassage,
+    RankedSentence,
+    SourceDocument,
+)
 from app.services.nli_service import NliService
 from app.services.rerank_service import RerankService
 from app.services.web_search_service import WebSearchService
@@ -23,25 +45,31 @@ from app.utils.text_utils import TextUtils
 
 logger = LogUtils.get_logger(__name__)
 
+# A source that fails this way is skipped and named in the report; the claim is still checked with the other one.
+SEARCH_ERRORS = (
+    SearchLimitError,
+    SearchNotConfiguredError,
+    ServiceTimeoutError,
+    ServiceUnavailableError,
+    UpstreamServiceError,
+)
+
 
 class EvidenceService:
     """Checks one claim against evidence from Wikipedia and the web."""
 
     @staticmethod
-    def gather_documents(claim: str, sources: list[EvidenceSource]) -> list[SourceDocument]:
-        documents = []
-        if EvidenceSource.WIKIPEDIA in sources:
-            documents += WikipediaService.search(claim)
-        if EvidenceSource.WEB in sources:
-            documents += WebSearchService.search(claim)
-        return documents
+    def search_source(source: EvidenceSource, query: str) -> list[SourceDocument]:
+        if source == EvidenceSource.WIKIPEDIA:
+            return WikipediaService.search(query)
+        return WebSearchService.search(query)
 
     @staticmethod
     def document_sentences(document: SourceDocument) -> list[str]:
         """Usable sentences of one document, skipping section headings and long runs such as menus."""
         sentences = []
         for line in document.text.splitlines():
-            if line.lstrip().startswith("="):
+            if line.lstrip().startswith(HEADING_MARKS):
                 continue
             for sentence in TextUtils.split_sentences(line, MIN_EVIDENCE_WORDS):
                 if len(sentence.split()) <= MAX_EVIDENCE_WORDS:
@@ -61,20 +89,78 @@ class EvidenceService:
         return sentences
 
     @staticmethod
-    def build_passages(
-        sentences: list[SourceDocument], relevance: list[float], probs: torch.Tensor
-    ) -> list[EvidencePassage]:
+    def content_words(text: str) -> set[str]:
+        return set(WORD_RE.findall(text.lower())) - STOPWORDS
+
+    @staticmethod
+    def quotes_claim(sentence: str, claim_words: set[str]) -> bool:
+        """True when the sentence quotes the claim, as fact-check and news pages do when reporting it."""
+        if not claim_words:
+            return False
+        for span in QUOTED_SPAN_RE.findall(sentence):
+            span_words = EvidenceService.content_words(span)
+            shared = len(claim_words & span_words)
+            if shared >= QUOTED_CLAIM_OVERLAP * len(claim_words) and shared >= QUOTED_SPAN_OVERLAP * len(span_words):
+                return True
+        return False
+
+    @staticmethod
+    def is_report_about_claim(sentence: SourceDocument, claim_words: set[str]) -> bool:
+        # Wikipedia quotes people and documents, not viral claims, so only web sentences are filtered.
+        return sentence.source == EvidenceSource.WEB and EvidenceService.quotes_claim(sentence.text, claim_words)
+
+    @staticmethod
+    def gather_evidence(claim: str) -> ClaimEvidence:
+        """Search every source for the claim and split the pages into sentences; a failing source is skipped."""
+        documents = []
+        failed_sources = []
+        for source in EvidenceSource:
+            try:
+                documents += EvidenceService.search_source(source, claim[:MAX_CLAIM_CHARS])
+            except SEARCH_ERRORS as exc:
+                logger.warning("action=evidence.gather status=failed source=%s reason=%s", source.value, exc.error_code)
+                failed_sources.append(source)
+        claim_words = EvidenceService.content_words(claim)
+        sentences = [
+            sentence for sentence in EvidenceService.split_documents(documents)
+            if not EvidenceService.is_report_about_claim(sentence, claim_words)
+        ]
+        logger.info("action=evidence.gather status=success pages=%s sentences=%s", len(documents), len(sentences))
+        return ClaimEvidence(claim=claim, sentences=sentences, failed_sources=failed_sources)
+
+    @staticmethod
+    def passage_text(sentence: SourceDocument) -> str:
+        # A Wikipedia title names the subject, telling the models what "he" or "it" refers to. Web titles are left
+        # out: they often repeat the claim itself ("FALSE: The Eiffel Tower is in Berlin"), which NLI reads as support.
+        if sentence.source == EvidenceSource.WIKIPEDIA:
+            return f"{sentence.title}: {sentence.text}"
+        return sentence.text
+
+    @staticmethod
+    def rank_evidence(evidence: ClaimEvidence, top_k: int) -> ClaimEvidence:
+        """Keep the top_k sentences the cross-encoder finds most relevant to the claim."""
+        if not evidence.sentences:
+            return evidence
+        texts = [EvidenceService.passage_text(sentence) for sentence in evidence.sentences]
+        scores = RerankService.score(evidence.claim, texts)
+        top = sorted(zip(evidence.sentences, scores), key=itemgetter(1), reverse=True)[:top_k]
+        ranked = [
+            RankedSentence(**sentence.model_dump(), relevance=round(score, SCORE_DECIMALS)) for sentence, score in top
+        ]
+        return evidence.model_copy(update={"ranked": ranked})
+
+    @staticmethod
+    def build_passages(sentences: list[RankedSentence], probs: torch.Tensor) -> list[EvidencePassage]:
         labels = list(FeverLabel)
         return [
             EvidencePassage(
                 **sentence.model_dump(),
-                relevance=round(score, SCORE_DECIMALS),
                 stance=labels[int(row.argmax())],
                 p_supports=round(float(row[0]), SCORE_DECIMALS),
                 p_refutes=round(float(row[1]), SCORE_DECIMALS),
                 p_not_enough_info=round(float(row[2]), SCORE_DECIMALS),
             )
-            for sentence, score, row in zip(sentences, relevance, probs)
+            for sentence, row in zip(sentences, probs)
         ]
 
     @staticmethod
@@ -98,21 +184,19 @@ class EvidenceService:
         return Verdict.NOT_ENOUGH_EVIDENCE
 
     @staticmethod
-    def check_claim(claim: str, sources: list[EvidenceSource], top_k: int) -> ClaimCheckResult:
-        """Search for evidence, keep the top_k most relevant sentences and give a verdict with citations."""
-        sentences = EvidenceService.split_documents(EvidenceService.gather_documents(claim, sources))
-        if not sentences:
-            logger.info("action=evidence.check status=success sentences=0 verdict=not_enough_evidence")
-            return ClaimCheckResult(claim=claim, verdict=Verdict.NOT_ENOUGH_EVIDENCE, evidence=[])
-        # The page title tells the models what "he" or "it" in a sentence refers to.
-        texts = [f"{sentence.title}: {sentence.text}" for sentence in sentences]
-        scores = RerankService.score(claim, texts)
-        top = sorted(range(len(scores)), key=scores.__getitem__, reverse=True)[:top_k]
-        probs = NliService.predict(claim, [texts[i] for i in top])
-        passages = EvidenceService.build_passages([sentences[i] for i in top], [scores[i] for i in top], probs)
+    def weigh_evidence(evidence: ClaimEvidence) -> ClaimCheckResult:
+        """Run NLI on the ranked sentences and give a verdict with the passages behind it."""
+        failed_sources = evidence.failed_sources
+        if not evidence.ranked:
+            # With every source down, "not enough evidence" would wrongly suggest the claim was looked up.
+            all_failed = len(failed_sources) == len(EvidenceSource)
+            verdict = Verdict.NOT_CHECKED if all_failed else Verdict.NOT_ENOUGH_EVIDENCE
+            logger.info("action=evidence.weigh status=success passages=0 verdict=%s", verdict.value)
+            return ClaimCheckResult(claim=evidence.claim, verdict=verdict, evidence=[], failed_sources=failed_sources)
+        texts = [EvidenceService.passage_text(sentence) for sentence in evidence.ranked]
+        passages = EvidenceService.build_passages(evidence.ranked, NliService.predict(evidence.claim, texts))
         verdict = EvidenceService.decide_verdict(passages)
-        logger.info(
-            "action=evidence.check status=success sentences=%s kept=%s verdict=%s",
-            len(sentences), len(passages), verdict.value,
+        logger.info("action=evidence.weigh status=success passages=%s verdict=%s", len(passages), verdict.value)
+        return ClaimCheckResult(
+            claim=evidence.claim, verdict=verdict, evidence=passages, failed_sources=failed_sources
         )
-        return ClaimCheckResult(claim=claim, verdict=verdict, evidence=passages)

@@ -1,5 +1,6 @@
 """Hugging Face sentence-pair classifier (NLI model or cross-encoder) loaded for inference."""
 
+import threading
 from pathlib import Path
 
 import torch
@@ -10,6 +11,10 @@ from app.exceptions import ModelUnavailableError
 from app.utils.log_utils import LogUtils
 
 logger = LogUtils.get_logger(__name__)
+
+# Agent tools run in parallel threads. Loading changes torch's global default dtype for a moment, so two loads at
+# once can mix float16 and float32 weights; every model load goes through this lock.
+MODEL_LOAD_LOCK = threading.Lock()
 
 
 class PairClassifier:

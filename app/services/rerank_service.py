@@ -3,7 +3,7 @@
 from functools import lru_cache
 
 from app.constants import RERANK_MAX_TOKENS
-from app.ml import PairClassifier
+from app.ml import MODEL_LOAD_LOCK, PairClassifier
 from app.paths import RERANKER_MODEL_DIR
 from app.utils.log_utils import LogUtils
 
@@ -14,8 +14,14 @@ class RerankService:
     """Ranks passages for a claim with a cross-encoder."""
 
     @staticmethod
-    @lru_cache(maxsize=1)
     def get_model() -> PairClassifier:
+        """Return the model, loading it on first use; parallel callers wait for one load."""
+        with MODEL_LOAD_LOCK:
+            return RerankService.load_model()
+
+    @staticmethod
+    @lru_cache(maxsize=1)
+    def load_model() -> PairClassifier:
         """Load the cross-encoder once."""
         return PairClassifier(RERANKER_MODEL_DIR)
 

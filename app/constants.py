@@ -31,7 +31,20 @@ UNK_ID = 1
 
 # Split after . ! ? only before an uppercase letter, digit or quote, so "U.S. economy" stays whole.
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'])")
+
+# Markdown that Tavily keeps in page text. Citation links such as [\[20\]](#cite_note-20) go first, so their
+# number is not left behind as link text.
+MARKDOWN_CITATION_LINK_RE = re.compile(r"\[\\?\[\d+\\?\]\]\([^)]*\)")
+MARKDOWN_IMAGE_RE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
+MARKDOWN_LINK_RE = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+CITATION_MARK_RE = re.compile(r"\\?\[\d+\\?\]")
+MARKDOWN_ESCAPE_RE = re.compile(r"\\([\\`*_{}\[\]()#+\-.!|])")
+MARKDOWN_EMPHASIS_RE = re.compile(r"\*{1,3}|_{2,3}")
+# Section headings: "== History ==" in Wikipedia text, "## History" in Markdown.
+HEADING_MARKS = ("=", "#")
 MIN_SENTENCE_WORDS = 4
+# Keeps 94% of factual sentences on ClaimBuster validation; a missed claim costs more than an extra check.
+DEFAULT_MIN_FACTUAL = 0.3
 SCORE_DECIMALS = 3
 
 LOG_FORMAT = "%(asctime)s | %(levelname)s | %(name)s | %(message)s"
@@ -118,6 +131,41 @@ RERANKER_MODEL_FILES = [
     "README.md",
 ]
 
+# Sampling is tuned and tested together with the prompt, so it changes only through code. Google advises the
+# default temperature for Gemini 3 models; lower values can make them loop.
+LLM_TEMPERATURE = 1.0
+
+# Every claim costs one web search, so the number checked per text is capped.
+MAX_CLAIM_SENTENCES = 5
+MAX_CHECKED_CLAIMS = 8
+# Wikipedia rejects search queries longer than this.
+MAX_CLAIM_CHARS = 300
+EVIDENCE_TOP_K = 5
+SEARCH_WORKERS = 4
+# A web sentence quoting the claim reports on it, usually to debunk it, and NLI misreads it as support. A quote
+# counts as the claim when it holds most of the claim's content words and is mostly made of them, so a quoted
+# correction ("the Eiffel Tower is in Paris") is kept.
+QUOTED_SPAN_RE = re.compile(r'"([^"]+)"')
+WORD_RE = re.compile(r"[a-z0-9]+")
+QUOTED_CLAIM_OVERLAP = 0.8
+QUOTED_SPAN_OVERLAP = 0.6
+STOPWORDS = frozenset({
+    "a", "an", "and", "are", "as", "at", "be", "been", "by", "did", "do", "does", "for", "from", "had", "has",
+    "have", "he", "her", "his", "in", "is", "it", "its", "of", "on", "or", "she", "that", "the", "their", "they",
+    "this", "to", "was", "were", "which", "who", "with",
+})
+
+REPORT_HEADING = "## Fact-check report"
+REPORT_NO_CLAIMS = "The text has no factual claims to check."
+REPORT_NOT_REWRITTEN = "_The claim rewriter was unavailable, so the sentences were checked as written._"
+REPORT_CLAIM = "**Claim:** {claim}\n**Verdict:** {verdict}\n**Why:**\n{why}\n**Sources:** {sources}"
+REPORT_QUOTE = '- "{text}" ({title}; {stance}, {confidence:.0%})'
+REPORT_NO_DECIDING_EVIDENCE = "- No retrieved sentence clearly supports or refutes the claim."
+REPORT_SEARCH_FAILED = "- The evidence search failed, so the claim could not be checked."
+REPORT_FAILED_SOURCES = "**Note:** {sources} search failed for this claim."
+REPORT_NO_SOURCES = "none"
+REPORT_MAX_QUOTES = 2
+
 NLI_MAX_TOKENS = 256
 RERANK_MAX_TOKENS = 256
 MODEL_BATCH_SIZE = 32
@@ -136,6 +184,17 @@ WIKIPEDIA_API_URL = "https://en.wikipedia.org/w/api.php"
 WIKIPEDIA_PAGE_URL = "https://en.wikipedia.org/wiki/{}"
 WIKIPEDIA_SEARCH_LIMIT = 3
 WEB_SEARCH_MAX_RESULTS = 5
+# Stock-photo, social and AI-generated pages repeat claims without being sources for them.
+WEB_SEARCH_EXCLUDED_DOMAINS = [
+    "alamy.com",
+    "brainly.com",
+    "facebook.com",
+    "instagram.com",
+    "mebro.app",
+    "pinterest.com",
+    "quora.com",
+    "tiktok.com",
+]
 # Format required by the Wikimedia User-Agent policy: name/version (contact) library/version.
 WIKIPEDIA_USER_AGENT = "ClaimLensBot/0.1 ({}) httpx/{}"
 

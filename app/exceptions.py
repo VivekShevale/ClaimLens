@@ -62,3 +62,17 @@ class SearchNotConfiguredError(AppException):
 
     def __init__(self, message: str = "Evidence search is not configured. Set WIKIPEDIA_CONTACT in .env.") -> None:
         super().__init__(message, status_code=503, error_code="SEARCH_NOT_CONFIGURED")
+
+
+class LlmNotConfiguredError(AppException):
+    """The LLM has no API key or the key is rejected."""
+
+    def __init__(self, message: str = "The language model is not configured. Set GOOGLE_API_KEY in .env.") -> None:
+        super().__init__(message, status_code=503, error_code="LLM_NOT_CONFIGURED")
+
+
+class LlmRateLimitError(AppException):
+    """The LLM provider's rate limit or quota was reached."""
+
+    def __init__(self, message: str = "The language model is busy. Please try again later.") -> None:
+        super().__init__(message, status_code=429, error_code="LLM_RATE_LIMITED")

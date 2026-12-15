@@ -1,12 +1,16 @@
+import time
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 import torch
-from pydantic import ValidationError
 from tavily import UsageLimitExceededError
+from tavily.errors import MissingAPIKeyError
 
 from app.config import settings
 from app.enums import EvidenceSource, FeverLabel, Verdict
 from app.exceptions import SearchLimitError, SearchNotConfiguredError
-from app.schemas.evidence_schema import CheckClaimRequest, EvidencePassage, SourceDocument
+from app.schemas.evidence_schema import ClaimEvidence, EvidencePassage, SourceDocument
+from app.services import rerank_service
 from app.services.evidence_service import EvidenceService
 from app.services.nli_service import NliService
 from app.services.rerank_service import RerankService
@@ -50,6 +54,24 @@ def empty_search(query: str) -> list[SourceDocument]:
     return []
 
 
+def limited_search(query: str) -> list[SourceDocument]:
+    raise SearchLimitError()
+
+
+def unconfigured_search(query: str) -> list[SourceDocument]:
+    raise SearchNotConfiguredError()
+
+
+class FixedSearch:
+    """Search that always returns the same documents."""
+
+    def __init__(self, documents: list[SourceDocument]) -> None:
+        self.documents = documents
+
+    def search(self, query: str) -> list[SourceDocument]:
+        return self.documents
+
+
 class LimitedTavilyClient:
     def search(self, *args: object, **kwargs: object) -> dict:
         raise UsageLimitExceededError("limit")
@@ -61,6 +83,75 @@ def test_document_sentences_skips_headings_fragments_and_long_runs() -> None:
         "It is named after Gustave Eiffel.",
         "The tower was built for the 1889 World's Fair.",
     ]
+
+
+def test_document_sentences_skips_markdown_headings() -> None:
+    page = PAGE.model_copy(update={"text": "## History\nThe tower was built for the 1889 World's Fair."})
+    assert EvidenceService.document_sentences(page) == ["The tower was built for the 1889 World's Fair."]
+
+
+@pytest.mark.parametrize("sentence, quotes", [
+    ('A fact-checker rated the claim "The Eiffel Tower is located in Berlin" false.', True),
+    ('Posts said "the Eiffel Tower is in Berlin, Germany" last week.', True),
+    ("The Eiffel Tower is in Paris, not in Berlin.", False),
+    ('The official guide states "the Eiffel Tower is in Paris".', False),
+    ('The tower is nicknamed "La dame de fer".', False),
+])
+def test_quotes_claim_spots_reports_about_the_claim(sentence: str, quotes: bool) -> None:
+    claim_words = EvidenceService.content_words("The Eiffel Tower is in Berlin.")
+    assert EvidenceService.quotes_claim(sentence, claim_words) is quotes
+
+
+def test_passage_text_uses_only_wikipedia_titles() -> None:
+    web_page = PAGE.model_copy(update={"title": "FALSE: The Eiffel Tower is in Berlin", "source": EvidenceSource.WEB})
+    assert EvidenceService.passage_text(PAGE) == f"Eiffel Tower: {PAGE.text}"
+    assert EvidenceService.passage_text(web_page) == PAGE.text
+
+
+def test_gather_evidence_drops_sentences_quoting_the_claim(monkeypatch: pytest.MonkeyPatch) -> None:
+    debunk = PAGE.model_copy(update={
+        "text": 'Readers asked about "The Eiffel Tower is in Berlin" this week. The tower stands in Paris, France.',
+        "source": EvidenceSource.WEB,
+    })
+    monkeypatch.setattr(WikipediaService, "search", empty_search)
+    monkeypatch.setattr(WebSearchService, "search", FixedSearch([debunk]).search)
+    evidence = EvidenceService.gather_evidence("The Eiffel Tower is in Berlin.")
+    assert [sentence.text for sentence in evidence.sentences] == ["The tower stands in Paris, France."]
+
+
+def test_wikipedia_sentences_quoting_the_claim_are_kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    quote = PAGE.model_copy(update={"text": 'He wrote "The Eiffel Tower is in Berlin" in a satire.'})
+    monkeypatch.setattr(WikipediaService, "search", FixedSearch([quote]).search)
+    monkeypatch.setattr(WebSearchService, "search", empty_search)
+    evidence = EvidenceService.gather_evidence("The Eiffel Tower is in Berlin.")
+    assert len(evidence.sentences) == 1
+
+
+class MalformedTavilyClient:
+    def search(self, *args: object, **kwargs: object) -> dict:
+        return {"results": [
+            {"title": "No URL", "content": "Some text about the claim."},
+            {"url": "https://example.org/a", "title": None, "content": None, "raw_content": None},
+        ]}
+
+
+def test_web_search_skips_results_without_a_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(WebSearchService, "get_client", MalformedTavilyClient)
+    documents = WebSearchService.search("claim")
+    assert [(document.url, document.title, document.text) for document in documents] == [
+        ("https://example.org/a", "https://example.org/a", ""),
+    ]
+
+
+class MissingKeyTavilyClient:
+    def search(self, *args: object, **kwargs: object) -> dict:
+        raise MissingAPIKeyError()
+
+
+def test_missing_tavily_key_maps_to_not_configured(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(WebSearchService, "get_client", MissingKeyTavilyClient)
+    with pytest.raises(SearchNotConfiguredError):
+        WebSearchService.search("claim")
 
 
 def test_split_documents_drops_repeated_sentences() -> None:
@@ -86,22 +177,50 @@ def test_decide_verdict_weighs_both_sides(probs: list[tuple[float, float]], verd
     assert EvidenceService.decide_verdict(passages) == verdict
 
 
-def test_check_claim_keeps_top_sentences_and_cites_them(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_evidence_steps_keep_top_sentences_and_cite_them(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(WikipediaService, "search", fake_wikipedia_search)
+    monkeypatch.setattr(WebSearchService, "search", empty_search)
     monkeypatch.setattr(RerankService, "score", fake_rerank_score)
     monkeypatch.setattr(NliService, "predict", fake_nli_predict)
-    result = EvidenceService.check_claim("The Eiffel Tower is in Paris.", [EvidenceSource.WIKIPEDIA], top_k=2)
+    evidence = EvidenceService.gather_evidence("The Eiffel Tower is in Paris.")
+    assert len(evidence.sentences) == 3
+    ranked = EvidenceService.rank_evidence(evidence, top_k=2)
+    assert [sentence.relevance for sentence in ranked.ranked] == [3.0, 2.0]
+    result = EvidenceService.weigh_evidence(ranked)
     assert result.verdict == Verdict.SUPPORTED
     assert len(result.evidence) == 2
     assert result.evidence[0].stance == FeverLabel.SUPPORTS
     assert result.evidence[0].url == PAGE.url
+    assert result.failed_sources == []
 
 
-def test_check_claim_without_evidence_is_not_enough_evidence(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(WebSearchService, "search", empty_search)
-    result = EvidenceService.check_claim("An obscure claim.", [EvidenceSource.WEB], top_k=3)
+def test_failing_source_is_skipped_and_named(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(WikipediaService, "search", fake_wikipedia_search)
+    monkeypatch.setattr(WebSearchService, "search", limited_search)
+    evidence = EvidenceService.gather_evidence("The Eiffel Tower is in Paris.")
+    assert len(evidence.sentences) == 3
+    assert evidence.failed_sources == [EvidenceSource.WEB]
+
+
+def test_claim_without_evidence_is_not_enough_evidence(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(WikipediaService, "search", empty_search)
+    monkeypatch.setattr(WebSearchService, "search", limited_search)
+    result = EvidenceService.weigh_evidence(EvidenceService.gather_evidence("An obscure claim."))
     assert result.verdict == Verdict.NOT_ENOUGH_EVIDENCE
     assert result.evidence == []
+
+
+def test_claim_is_not_checked_when_every_source_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(WikipediaService, "search", unconfigured_search)
+    monkeypatch.setattr(WebSearchService, "search", limited_search)
+    result = EvidenceService.weigh_evidence(EvidenceService.gather_evidence("A claim."))
+    assert result.verdict == Verdict.NOT_CHECKED
+    assert result.failed_sources == [EvidenceSource.WIKIPEDIA, EvidenceSource.WEB]
+
+
+def test_rank_evidence_without_sentences_skips_the_model() -> None:
+    evidence = ClaimEvidence(claim="A claim.")
+    assert EvidenceService.rank_evidence(evidence, top_k=3) is evidence
 
 
 def test_wikipedia_needs_a_contact(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -118,14 +237,23 @@ def test_web_search_limit_maps_to_search_limit_error(monkeypatch: pytest.MonkeyP
         WebSearchService.search("claim")
 
 
-@pytest.mark.parametrize("payload", [
-    {"claim": ""},
-    {"claim": "x" * 301},
-    {"claim": "A claim.", "sources": []},
-    {"claim": "A claim.", "sources": ["twitter"]},
-    {"claim": "A claim.", "top_k": 0},
-    {"claim": "A claim.", "extra": True},
-])
-def test_check_claim_request_rejects_bad_input(payload: dict) -> None:
-    with pytest.raises(ValidationError):
-        CheckClaimRequest(**payload)
+def get_model_in_thread(index: int) -> object:
+    return RerankService.get_model()
+
+
+class SlowModel:
+    loads = 0
+
+    def __init__(self, model_dir: object) -> None:
+        SlowModel.loads += 1
+        time.sleep(0.2)
+
+
+def test_parallel_callers_load_the_model_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(rerank_service, "PairClassifier", SlowModel)
+    RerankService.load_model.cache_clear()
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        models = list(pool.map(get_model_in_thread, range(4)))
+    RerankService.load_model.cache_clear()
+    assert SlowModel.loads == 1
+    assert all(model is models[0] for model in models)

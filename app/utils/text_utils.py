@@ -1,4 +1,4 @@
-"""Text cleaning shared by the data scripts and the agent: mojibake, quotes, accents, sentences, tweets, FEVER."""
+"""Text cleaning shared by the data scripts and the pipeline: mojibake, quotes, accents, sentences, tweets, FEVER."""
 
 import html
 import re
@@ -9,6 +9,12 @@ from sacremoses import MosesDetokenizer
 
 from app.constants import (
     BROKEN_SEQUENCES,
+    CITATION_MARK_RE,
+    MARKDOWN_CITATION_LINK_RE,
+    MARKDOWN_EMPHASIS_RE,
+    MARKDOWN_ESCAPE_RE,
+    MARKDOWN_IMAGE_RE,
+    MARKDOWN_LINK_RE,
     MENTION_RE,
     MOJIBAKE_MAX_PASSES,
     NON_ASCII_RUN,
@@ -71,6 +77,16 @@ class TextUtils:
         """Clean text and split it into sentences of at least min_words words."""
         sentences = (sentence.strip() for sentence in SENTENCE_END.split(TextUtils.clean_text(text)))
         return [sentence for sentence in sentences if len(sentence.split()) >= min_words]
+
+    @staticmethod
+    def strip_markdown(text: str) -> str:
+        """Remove images, citation marks and emphasis from Markdown, keeping the text of links."""
+        text = MARKDOWN_CITATION_LINK_RE.sub("", text)
+        text = MARKDOWN_IMAGE_RE.sub("", text)
+        text = MARKDOWN_LINK_RE.sub(r"\1", text)
+        text = CITATION_MARK_RE.sub("", text)
+        text = MARKDOWN_ESCAPE_RE.sub(r"\1", text)
+        return MARKDOWN_EMPHASIS_RE.sub("", text)
 
     @staticmethod
     def clean_tweet(text: str) -> str:

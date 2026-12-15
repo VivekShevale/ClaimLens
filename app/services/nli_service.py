@@ -6,7 +6,7 @@ import torch
 
 from app.constants import NLI_LABEL_OF_MODEL, NLI_MAX_TOKENS
 from app.enums import FeverLabel
-from app.ml import PairClassifier
+from app.ml import MODEL_LOAD_LOCK, PairClassifier
 from app.paths import NLI_MODEL_DIR
 from app.utils.log_utils import LogUtils
 
@@ -17,8 +17,14 @@ class NliService:
     """Scores (evidence, claim) pairs with the ready-made NLI model."""
 
     @staticmethod
-    @lru_cache(maxsize=1)
     def get_model() -> PairClassifier:
+        """Return the model, loading it on first use; parallel callers wait for one load."""
+        with MODEL_LOAD_LOCK:
+            return NliService.load_model()
+
+    @staticmethod
+    @lru_cache(maxsize=1)
+    def load_model() -> PairClassifier:
         """Load the NLI model once."""
         return PairClassifier(NLI_MODEL_DIR)
 

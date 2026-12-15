@@ -1,14 +1,22 @@
 # ClaimLens
 
-**An agentic fact-checker that finds the claims worth checking before it looks for evidence.**
+**A fact-checker that finds the claims worth checking before it looks for evidence.**
 
 ClaimLens reads a piece of text (a speech, an article, a social media post) and:
 
 1. **Finds the claims** — a BiLSTM classifier, trained from scratch, scores every sentence as *non-factual*,
-   *unimportant factual* or *check-worthy*. ✅ done
+   *unimportant factual* or *check-worthy*. It keeps the factual sentences and ranks them by check-worthiness:
+   check-worthiness was learned from political debates and scores general facts (history, science) low. ✅ done
 2. **Checks them against evidence** — searches Wikipedia and the web, keeps the most relevant sentences and lets a
    natural-language-inference model decide whether they *support* or *refute* the claim. ✅ done
-3. **Reports a verdict with citations** — an agent loop that plans, searches and explains. 🔜 planned
+3. **Reports a verdict with citations** — a fixed LangGraph pipeline runs every step in order. Gemini only
+   rewrites the claims so each stands on its own (splits compound sentences, resolves "he" or "she"); the report is
+   built from the verdicts and quotes the evidence behind each one, so nothing in it is written by the LLM. ✅ done
+
+```
+find_claims → rewrite_claims → search_evidence → rerank_evidence → check_claims → write_report
+     └──────────── no claims ───────────────────────────────────────────────────────┘
+```
 
 ## Claim filter: results
 
@@ -58,13 +66,14 @@ ClaimLens/
 │   │   ├── web_search_service.py ✅ web search through Tavily
 │   │   ├── rerank_service.py   ✅ cross-encoder: most relevant sentences for a claim
 │   │   ├── nli_service.py      ✅ NLI: does a sentence support or refute the claim?
-│   │   └── evidence_service.py ✅ search → sentences → rerank → NLI → verdict with citations
-│   ├── tools/                  LangChain tools bound to the agent; they call the services
-│   │   ├── claim_tools.py      ✅ find_claims tool
-│   │   └── evidence_tools.py   ✅ check_claim tool
-│   ├── agent/                  🔜 LangGraph-style state, nodes and graph
-│   ├── api/                    🔜 CLI and web demo entry points
+│   │   ├── evidence_service.py ✅ per claim: gather sentences, rerank them, weigh them with NLI → verdict
+│   │   ├── llm_service.py      ✅ Gemini chat model with structured output
+│   │   └── report_service.py   ✅ Markdown report from the verdicts, quoting the evidence
+│   ├── pipeline/
+│   │   └── fact_check_pipeline.py ✅ LangGraph pipeline: one node per step, text in, report out
+│   ├── prompts/                claim_prompt.py: the claim rewriting prompt
 │   ├── utils/                  log_utils.py (logging), text_utils.py (mojibake, quotes, tweets)
+│   ├── cli.py                  ✅ command line: python -m app.cli "text"
 │   ├── config.py               settings from .env
 │   ├── constants.py            every fixed value: URLs, checksums, regexes, sizes
 │   ├── enums.py                labels, splits, CT22 subtasks
@@ -100,6 +109,8 @@ pip install torch==2.14.0 --index-url https://download.pytorch.org/whl/cu130   #
 pip install -r requirements.txt
 copy .env.example .env            # Linux/macOS: cp .env.example .env
 # then set WIKIPEDIA_CONTACT (your repo URL or email: Wikipedia requires it)
+# and GOOGLE_API_KEY (Gemini, free at aistudio.google.com) to rewrite claims (optional: without it the
+# sentences are checked as written),
 # and optionally TAVILY_API_KEY (free at tavily.com; without it web search runs keyless with a low limit)
 
 # 2. Data (ClaimBuster + CT22 tweets + FEVER + GloVe subset) and the NLI + reranker models (460 MB)
@@ -116,19 +127,27 @@ python -m pytest
 Find the claims in a piece of text:
 
 ```python
-from app.tools.claim_tools import find_claims
+from app.services.claim_service import ClaimService
 
-find_claims.invoke({"text": "Thank you all for coming. Unemployment has doubled since 2019 and the deficit hit 3 trillion dollars."})
-# [{'sentence': 'Unemployment has doubled since 2019 and ...', 'p_check_worthy': 0.999, 'p_factual': 1.0}]
+ClaimService.find_claims("Thank you all for coming. Unemployment has doubled since 2019.", min_factual=0.3, top_k=5)
+# [Claim(sentence='Unemployment has doubled since 2019.', p_check_worthy=0.999, p_factual=1.0)]
 ```
 
-Check a claim against Wikipedia and web evidence:
+Check one claim against Wikipedia and web evidence:
 
 ```python
-from app.tools.evidence_tools import check_claim
+from app.services.evidence_service import EvidenceService
 
-check_claim.invoke({"claim": "The Eiffel Tower is in Berlin."})
-# {'claim': ..., 'verdict': 'refuted', 'evidence': [{'text': ..., 'url': ..., 'stance': 'REFUTES', 'p_refutes': ...}]}
+evidence = EvidenceService.rank_evidence(EvidenceService.gather_evidence("The Eiffel Tower is in Berlin."), top_k=5)
+EvidenceService.weigh_evidence(evidence)
+# ClaimCheckResult(claim=..., verdict=<Verdict.REFUTED: 'refuted'>, evidence=[EvidencePassage(...), ...])
+```
+
+Fact-check a whole text:
+
+```bash
+python -m app.cli "The Eiffel Tower, finished in 1889, is in Berlin and is 330 metres tall."
+python -m app.cli --file speech.txt
 ```
 
 ## Trained model

@@ -53,3 +53,15 @@ def test_split_sentences_keeps_abbreviations_and_drops_fragments() -> None:
 
 def test_split_sentences_handles_empty_text() -> None:
     assert TextUtils.split_sentences("", 4) == []
+
+
+@pytest.mark.parametrize("markdown, plain", [
+    ("completed in 1889.[\\[20\\]](#cite_note-times1_4_89-20) Because", "completed in 1889. Because"),
+    ("built by [Gustave Eiffel](https://example.org/eiffel)'s company", "built by Gustave Eiffel's company"),
+    ("![tower](https://example.org/a.png)The tower", "The tower"),
+    ("is **330 metres** tall[3] and *famous*", "is 330 metres tall and famous"),
+    ("costs 1\\.5 million", "costs 1.5 million"),
+])
+def test_strip_markdown_keeps_only_the_text(markdown: str, plain: str) -> None:
+    assert TextUtils.strip_markdown(markdown) == plain
+
