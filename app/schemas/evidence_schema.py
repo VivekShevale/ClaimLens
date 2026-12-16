@@ -10,6 +10,20 @@ class SourceDocument(BaseModel):
     source: EvidenceSource
 
 
+class SearchResult(BaseModel):
+    documents: list[SourceDocument]
+    requests: int
+    credits: float = 0.0
+
+
+class SearchCall(BaseModel):
+    source: EvidenceSource
+    duration_ms: float
+    requests: int
+    credits: float
+    failed: bool
+
+
 class RankedSentence(SourceDocument):
     relevance: float
 
@@ -26,6 +40,7 @@ class ClaimEvidence(BaseModel):
     sentences: list[SourceDocument] = []
     ranked: list[RankedSentence] = []
     failed_sources: list[EvidenceSource] = []
+    searches: list[SearchCall] = []
 
 
 class ClaimCheckResult(BaseModel):

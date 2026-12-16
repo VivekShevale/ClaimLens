@@ -4,7 +4,7 @@ from app.config import settings
 from app.enums import EvidenceSource, FeverLabel, Verdict
 from app.exceptions import LlmNotConfiguredError, LlmRateLimitError, ModelUnavailableError
 from app.pipeline.fact_check_pipeline import FactCheckPipeline
-from app.schemas.evidence_schema import ClaimCheckResult, ClaimEvidence, EvidencePassage
+from app.schemas.evidence_schema import ClaimCheckResult, ClaimEvidence, EvidencePassage, SearchCall
 from app.services.claim_service import Claim, ClaimService
 from app.services.evidence_service import EvidenceService
 from app.services.llm_service import LlmService
@@ -47,7 +47,11 @@ def broken_find_claims(text: str, min_factual: float, top_k: int | None) -> list
 
 def fake_gather_evidence(claim: str) -> ClaimEvidence:
     failed = [EvidenceSource.WEB] if "Berlin" in claim else []
-    return ClaimEvidence(claim=claim, failed_sources=failed)
+    searches = [
+        SearchCall(source=EvidenceSource.WIKIPEDIA, duration_ms=10.0, requests=4, credits=0.0, failed=False),
+        SearchCall(source=EvidenceSource.WEB, duration_ms=20.0, requests=1, credits=1.0, failed=False),
+    ]
+    return ClaimEvidence(claim=claim, failed_sources=failed, searches=searches)
 
 
 def fake_rank_evidence(evidence: ClaimEvidence, top_k: int) -> ClaimEvidence:
@@ -82,7 +86,8 @@ def test_graph_has_one_node_per_step() -> None:
 
 
 def test_pipeline_reports_each_claim_with_its_evidence(fake_services: None) -> None:
-    report = FactCheckPipeline.run(TEXT)
+    run = FactCheckPipeline.run(TEXT)
+    report = run.report
     assert report.startswith("## Fact-check report")
     assert "**Claim:** The Eiffel Tower was finished in 1889.\n**Verdict:** supported" in report
     assert '- "It was completed in 1889." (Eiffel Tower; supports, 98%)' in report
@@ -90,18 +95,28 @@ def test_pipeline_reports_each_claim_with_its_evidence(fake_services: None) -> N
     assert f'- "{PARIS}" (Eiffel Tower; refutes, 97%)' in report
     assert "**Note:** Web search failed for this claim." in report
     assert report.count(f"**Sources:** {URL}") == 2
+    assert list(run.metrics.steps_ms) == [
+        "find_claims", "rewrite_claims", "search_evidence", "rerank_evidence", "check_claims", "write_report",
+    ]
+    assert run.metrics.total_ms >= sum(run.metrics.steps_ms.values())
+    assert run.metrics.llm_calls == 0
+    assert [(usage.source, usage.calls, usage.requests, usage.credits) for usage in run.metrics.searches] == [
+        (EvidenceSource.WIKIPEDIA, 2, 8, 0.0), (EvidenceSource.WEB, 2, 2, 2.0),
+    ]
 
 
 def test_text_without_claims_skips_the_llm_and_search(fake_services: None, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ClaimService, "find_claims", no_claims)
     monkeypatch.setattr(ClaimService, "rewrite_claims", busy_rewrite_claims)
-    report = FactCheckPipeline.run("Thanks for coming, everyone.")
-    assert report == "## Fact-check report\n\nThe text has no factual claims to check."
+    run = FactCheckPipeline.run("Thanks for coming, everyone.")
+    assert run.report == "## Fact-check report\n\nThe text has no factual claims to check."
+    assert list(run.metrics.steps_ms) == ["find_claims", "write_report"]
+    assert run.metrics.searches == []
 
 
 def test_busy_llm_falls_back_to_the_sentences(fake_services: None, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ClaimService, "rewrite_claims", busy_rewrite_claims)
-    report = FactCheckPipeline.run(TEXT)
+    report = FactCheckPipeline.run(TEXT).report
     assert "checked as written" in report
     assert f"**Claim:** {SENTENCE}" in report
 

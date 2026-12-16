@@ -72,7 +72,11 @@ ClaimLens/
 │   ├── pipeline/
 │   │   └── fact_check_pipeline.py ✅ LangGraph pipeline: one node per step, text in, report out
 │   ├── prompts/                claim_prompt.py: the claim rewriting prompt
-│   ├── utils/                  log_utils.py (logging), text_utils.py (mojibake, quotes, tweets)
+│   ├── utils/                  log_utils.py (logging), text_utils.py (cleaning), run_tracker.py (time, tokens)
+│   ├── main.py                 ✅ web app: the page, the API, error handlers, model warm-up at startup
+│   ├── routes/                 API endpoints: fact checks, health, the page
+│   ├── helpers/                request handling: runs the pipeline off the event loop, shapes responses
+│   ├── templates/index.html    ✅ the fact-check web page
 │   ├── cli.py                  ✅ command line: python -m app.cli "text"
 │   ├── config.py               settings from .env
 │   ├── constants.py            every fixed value: URLs, checksums, regexes, sizes
@@ -143,11 +147,31 @@ EvidenceService.weigh_evidence(evidence)
 # ClaimCheckResult(claim=..., verdict=<Verdict.REFUTED: 'refuted'>, evidence=[EvidencePassage(...), ...])
 ```
 
-Fact-check a whole text:
+Fact-check in the browser: start the web app, then open http://127.0.0.1:8000
+
+```bash
+uvicorn app.main:app --reload --reload-dir app
+```
+
+The models load at startup (a few seconds), so the first check doesn't wait for them. The page calls
+`POST /api/v1/fact-checks` with `{"text": "..."}`; `GET /api/v1/health` reports whether the models are installed and
+which keys are set; the API docs are at `/docs` (set `API_DOCS_ENABLED=false` in production).
+
+Fact-check a whole text from the command line:
 
 ```bash
 python -m app.cli "The Eiffel Tower, finished in 1889, is in Berlin and is 330 metres tall."
 python -m app.cli --file speech.txt
+```
+
+The report goes to stdout; the run's time per step, Gemini tokens and search usage (Wikipedia requests, Tavily
+credits) go to stderr and to the log
+(`action=pipeline.run ... steps_ms=... total_tokens=...`):
+
+```
+Time: 14.3 s (find_claims 2.0 s, rewrite_claims 1.3 s, search_evidence 4.8 s, rerank_evidence 4.4 s, ...)
+Tokens: 1 LLM call(s) in 1.1 s, 277 in, 52 out (0 reasoning), 329 total
+Search: wikipedia 3 search(es), 12 request(s), 0 credit(s), 10.4 s; web 3 search(es), 3 request(s), 3 credit(s), 5.2 s
 ```
 
 ## Trained model

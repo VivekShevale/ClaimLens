@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ClaimLens: check the claims in a text</title>
+  <meta name="description" content="Paste a speech, article or post. ClaimLens finds its factual claims and checks each one against Wikipedia and the web.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=Public+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --paper: #f6f7f4;
+      --sheet: #ffffff;
+      --ink: #1e2a36;
+      --ink-soft: #55626e;
+      --rule: #d5dbd8;
+      --pencil: #3d5a80;
+      --pencil-dark: #2c4563;
+      --supported: #2f7d4e;
+      --refuted: #c23b32;
+      --conflicting: #a8740f;
+      --unclear: #6e7781;
+      --unchecked: #7b6e8f;
+      --serif: "Literata", Georgia, serif;
+      --sans: "Public Sans", system-ui, sans-serif;
+      --step--1: 0.875rem;
+      --step-0: 1rem;
+      --step-1: 1.1875rem;
+      --step-2: 1.4375rem;
+      --step-3: 2.25rem;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font: 400 var(--step-0)/1.55 var(--sans);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .page {
+      max-width: 46rem;
+      margin: 0 auto;
+      padding: 3.5rem 1.25rem 5rem;
+    }
+
+    h1 {
+      margin: 0;
+      font: 600 var(--step-3)/1.15 var(--serif);
+      letter-spacing: -0.01em;
+    }
+
+    .intro {
+      margin: 0.75rem 0 2rem;
+      max-width: 36rem;
+      color: var(--ink-soft);
+      font-size: var(--step-1);
+    }
+
+    label.field {
+      display: block;
+      margin-bottom: 0.5rem;
+      font-weight: 600;
+    }
+
+    textarea {
+      display: block;
+      width: 100%;
+      min-height: 13rem;
+      padding: 1rem 1.125rem;
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+      background: var(--sheet);
+      color: var(--ink);
+      font: 400 var(--step-1)/1.65 var(--serif);
+      resize: vertical;
+    }
+
+    textarea:focus-visible,
+    button:focus-visible,
+    a:focus-visible,
+    summary:focus-visible {
+      outline: 3px solid var(--pencil);
+      outline-offset: 2px;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.75rem 1.25rem;
+      margin-top: 0.875rem;
+    }
+
+    .primary {
+      padding: 0.7rem 1.4rem;
+      border: 0;
+      border-radius: 6px;
+      background: var(--pencil);
+      color: #fff;
+      font: 600 var(--step-0)/1 var(--sans);
+      cursor: pointer;
+    }
+
+    .primary:hover { background: var(--pencil-dark); }
+    .primary:disabled { background: var(--ink-soft); cursor: wait; }
+
+    .quiet {
+      padding: 0;
+      border: 0;
+      background: none;
+      color: var(--pencil);
+      font: 500 var(--step-0)/1.4 var(--sans);
+      text-decoration: underline;
+      text-underline-offset: 0.2em;
+      cursor: pointer;
+    }
+
+    .hint {
+      color: var(--ink-soft);
+      font-size: var(--step--1);
+    }
+
+    .count { margin-left: auto; }
+    .count.over { color: var(--refuted); font-weight: 600; }
+
+    .status {
+      margin-top: 2.5rem;
+      color: var(--ink-soft);
+    }
+
+    .status.error {
+      padding: 0.875rem 1rem;
+      border-left: 4px solid var(--refuted);
+      background: var(--sheet);
+      color: var(--ink);
+    }
+
+    .results { margin-top: 3rem; }
+
+    .results h2 {
+      margin: 0 0 0.25rem;
+      font: 600 var(--step-2)/1.25 var(--serif);
+    }
+
+    .summary {
+      margin: 0 0 0.5rem;
+      color: var(--ink-soft);
+    }
+
+    .note {
+      margin: 1rem 0 0;
+      color: var(--ink-soft);
+      font-style: italic;
+    }
+
+    .claims {
+      margin: 2rem 0 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .claim {
+      padding: 1.75rem 0;
+      border-top: 1px solid var(--rule);
+    }
+
+    .claim-text {
+      margin: 0;
+      font: 400 var(--step-2)/1.45 var(--serif);
+    }
+
+    /* The verdict is drawn under the claim like an editor's pencil mark. */
+    .claim-text span {
+      text-decoration-line: underline;
+      text-decoration-thickness: 0.16em;
+      text-underline-offset: 0.22em;
+      text-decoration-skip-ink: none;
+    }
+
+    .verdict {
+      margin: 0.6rem 0 0;
+      font-weight: 600;
+    }
+
+    .supported { --mark: var(--supported); }
+    .refuted { --mark: var(--refuted); }
+    .conflicting { --mark: var(--conflicting); }
+    .unclear { --mark: var(--unclear); }
+    .unchecked { --mark: var(--unchecked); }
+
+    .claim .claim-text span { text-decoration-color: var(--mark); }
+    .claim .verdict { color: var(--mark); }
+
+    .quotes {
+      margin: 1.1rem 0 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .quotes li + li { margin-top: 0.9rem; }
+
+    blockquote {
+      margin: 0;
+      padding-left: 1rem;
+      border-left: 3px solid var(--rule);
+      font: 400 var(--step-0)/1.7 var(--serif);
+    }
+
+    .quote-supports blockquote { border-left-color: var(--supported); }
+    .quote-refutes blockquote { border-left-color: var(--refuted); }
+
+    .source {
+      margin: 0.3rem 0 0 1.2rem;
+      color: var(--ink-soft);
+      font-size: var(--step--1);
+    }
+
+    .source a { color: var(--pencil); text-underline-offset: 0.2em; }
+
+    .empty-reason {
+      margin: 1rem 0 0;
+      color: var(--ink-soft);
+    }
+
+    details { margin-top: 1rem; }
+
+    summary {
+      color: var(--pencil);
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    .evidence {
+      margin: 0.75rem 0 0;
+      padding: 0;
+      list-style: none;
+      font-size: var(--step--1);
+    }
+
+    .evidence li {
+      padding: 0.6rem 0;
+      border-bottom: 1px solid var(--rule);
+    }
+
+    .evidence .sentence { font-family: var(--serif); }
+    .evidence .meta { margin-top: 0.2rem; color: var(--ink-soft); }
+
+    .run {
+      margin-top: 2.5rem;
+      padding-top: 1rem;
+      border-top: 1px solid var(--rule);
+      font-size: var(--step--1);
+    }
+
+    .run dl {
+      display: grid;
+      grid-template-columns: max-content 1fr;
+      gap: 0.4rem 1.25rem;
+      margin: 0.75rem 0 0;
+    }
+
+    .run dt { color: var(--ink-soft); }
+    .run dd { margin: 0; }
+
+    .visually-hidden {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      white-space: nowrap;
+    }
+
+    @media (max-width: 34rem) {
+      .page { padding-top: 2rem; }
+      :root { --step-3: 1.85rem; --step-2: 1.25rem; }
+      .count { margin-left: 0; width: 100%; }
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      .results { animation: settle 240ms ease-out; }
+      @keyframes settle { from { opacity: 0; } to { opacity: 1; } }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <h1>ClaimLens</h1>
+    <p class="intro">Paste a speech, article or post. ClaimLens finds the factual claims in it and checks each one
+      against Wikipedia and the web, quoting the evidence behind every verdict.</p>
+
+    <form id="check-form" novalidate>
+      <label class="field" for="text">Text to check</label>
+      <textarea id="text" name="text" maxlength="5000" spellcheck="true"
+        placeholder="The Eiffel Tower was finished in 1889 and stands in Paris." required></textarea>
+      <div class="actions">
+        <button class="primary" id="submit" type="submit">Check claims</button>
+        <button class="quiet" id="example" type="button">Try an example</button>
+        <span class="hint">or press Ctrl+Enter</span>
+        <span class="hint count" id="count" aria-live="polite">0 / 5000</span>
+      </div>
+    </form>
+
+    <div id="status" class="status" role="status" aria-live="polite" hidden></div>
+    <section id="results" class="results" aria-labelledby="results-heading" hidden></section>
+  </main>
+
+  <template id="claim-template">
+    <li class="claim">
+      <p class="claim-text"><span></span></p>
+      <p class="verdict"></p>
+      <ul class="quotes"></ul>
+      <p class="empty-reason" hidden></p>
+      <details class="all-evidence" hidden>
+        <summary></summary>
+        <ul class="evidence"></ul>
+      </details>
+    </li>
+  </template>
+
+  <script>
+    "use strict";
+
+    const API_URL = "/api/v1/fact-checks";
+    const MAX_CHARS = 5000;
+    const EXAMPLE_TEXT = "Good evening, everyone. The Eiffel Tower, finished in 1889, is in Berlin. " +
+      "Marie Curie was the first woman to win a Nobel Prize. She was born in Warsaw.";
+
+    // Verdict values come from the API; each maps to the plain words and the colour shown here.
+    const VERDICTS = {
+      "supported": { css: "supported", label: "Supported by the evidence" },
+      "refuted": { css: "refuted", label: "Refuted by the evidence" },
+      "conflicting": { css: "conflicting", label: "The evidence points both ways" },
+      "not enough evidence": { css: "unclear", label: "Not enough evidence to decide" },
+      "could not be checked": { css: "unchecked", label: "Could not be checked" },
+    };
+    const EMPTY_REASONS = {
+      "not enough evidence": "No sentence found clearly supports or refutes this claim.",
+      "could not be checked": "Every evidence search failed, so this claim was not checked.",
+    };
+    const STANCES = { "SUPPORTS": "supports", "REFUTES": "refutes", "NOT ENOUGH INFO": "neither" };
+    const STEP_NAMES = {
+      find_claims: "Finding claims",
+      rewrite_claims: "Rewriting claims",
+      search_evidence: "Searching",
+      rerank_evidence: "Ranking evidence",
+      check_claims: "Weighing evidence",
+      write_report: "Writing the report",
+    };
+
+    const form = document.getElementById("check-form");
+    const textArea = document.getElementById("text");
+    const submitButton = document.getElementById("submit");
+    const exampleButton = document.getElementById("example");
+    const countLabel = document.getElementById("count");
+    const statusBox = document.getElementById("status");
+    const resultsBox = document.getElementById("results");
+    const claimTemplate = document.getElementById("claim-template");
+
+    let timer = null;
+
+    function element(tag, text, className) {
+      const node = document.createElement(tag);
+      if (text !== undefined) node.textContent = text;
+      if (className) node.className = className;
+      return node;
+    }
+
+    function safeLink(url, text) {
+      // Evidence URLs come from web pages: only plain web links become clickable.
+      let parsed;
+      try {
+        parsed = new URL(url);
+      } catch (error) {
+        return element("span", text);
+      }
+      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return element("span", text);
+      const link = element("a", text);
+      link.href = parsed.href;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      return link;
+    }
+
+    function siteName(url) {
+      try {
+        return new URL(url).hostname.replace(/^www\./, "");
+      } catch (error) {
+        return url;
+      }
+    }
+
+    function percent(value) {
+      return Math.round(value * 100) + "%";
+    }
+
+    function seconds(ms) {
+      return (ms / 1000).toFixed(1) + " s";
+    }
+
+    function updateCount() {
+      const length = textArea.value.length;
+      countLabel.textContent = length + " / " + MAX_CHARS;
+      countLabel.classList.toggle("over", length >= MAX_CHARS);
+    }
+
+    function showStatus(message, isError) {
+      statusBox.hidden = false;
+      statusBox.textContent = message;
+      statusBox.classList.toggle("error", Boolean(isError));
+    }
+
+    function startWaiting() {
+      const started = Date.now();
+      submitButton.disabled = true;
+      submitButton.textContent = "Checking…";
+      resultsBox.hidden = true;
+      showStatus("Checking claims. This usually takes 15 to 40 seconds.");
+      timer = setInterval(function () {
+        const elapsed = Math.round((Date.now() - started) / 1000);
+        statusBox.textContent = "Checking claims: " + elapsed + " s so far. This usually takes 15 to 40 seconds.";
+      }, 1000);
+    }
+
+    function stopWaiting() {
+      clearInterval(timer);
+      submitButton.disabled = false;
+      submitButton.textContent = "Check claims";
+    }
+
+    function renderQuote(passage) {
+      const supports = passage.p_supports >= passage.p_refutes;
+      const item = element("li", undefined, supports ? "quote-supports" : "quote-refutes");
+      item.append(element("blockquote", passage.text));
+      const source = element("p", undefined, "source");
+      const stance = supports ? "supports" : "refutes";
+      source.append(
+        safeLink(passage.url, passage.title || siteName(passage.url)),
+        document.createTextNode(" (" + siteName(passage.url) + ") " + stance + " the claim, " +
+          percent(supports ? passage.p_supports : passage.p_refutes) + " confident"),
+      );
+      item.append(source);
+      return item;
+    }
+
+    function renderEvidence(passage) {
+      const item = element("li");
+      item.append(element("div", passage.text, "sentence"));
+      const meta = element("div", undefined, "meta");
+      meta.append(
+        safeLink(passage.url, siteName(passage.url)),
+        document.createTextNode(": " + (STANCES[passage.stance] || "neither") + ", relevance " +
+          passage.relevance.toFixed(2)),
+      );
+      item.append(meta);
+      return item;
+    }
+
+    function renderClaim(result) {
+      const verdict = VERDICTS[result.verdict] || VERDICTS["not enough evidence"];
+      const node = claimTemplate.content.firstElementChild.cloneNode(true);
+      node.classList.add(verdict.css);
+      node.querySelector(".claim-text span").textContent = result.claim;
+      node.querySelector(".verdict").textContent = verdict.label;
+
+      const quotes = node.querySelector(".quotes");
+      result.cited.forEach(function (passage) { quotes.append(renderQuote(passage)); });
+
+      const reasons = [];
+      if (!result.cited.length && EMPTY_REASONS[result.verdict]) reasons.push(EMPTY_REASONS[result.verdict]);
+      if (result.failed_sources.length && result.verdict !== "could not be checked") {
+        reasons.push("The " + result.failed_sources.join(" and ") + " search failed for this claim.");
+      }
+      if (reasons.length) {
+        const reason = node.querySelector(".empty-reason");
+        reason.textContent = reasons.join(" ");
+        reason.hidden = false;
+      }
+
+      if (result.evidence.length) {
+        const details = node.querySelector(".all-evidence");
+        details.querySelector("summary").textContent =
+          "All " + result.evidence.length + " sentences weighed";
+        const list = details.querySelector(".evidence");
+        result.evidence.forEach(function (passage) { list.append(renderEvidence(passage)); });
+        details.hidden = false;
+      }
+      return node;
+    }
+
+    function summarize(results) {
+      const counts = {};
+      results.forEach(function (result) { counts[result.verdict] = (counts[result.verdict] || 0) + 1; });
+      const parts = Object.keys(VERDICTS)
+        .filter(function (verdict) { return counts[verdict]; })
+        .map(function (verdict) { return counts[verdict] + " " + verdict; });
+      const noun = results.length === 1 ? "claim" : "claims";
+      return results.length + " " + noun + " checked: " + parts.join(", ") + ".";
+    }
+
+    function addRow(list, term, value) {
+      list.append(element("dt", term), element("dd", value));
+    }
+
+    function renderRun(metrics) {
+      const box = element("div", undefined, "run");
+      const details = element("details");
+      details.append(element("summary", "Run details"));
+      const list = element("dl");
+      addRow(list, "Total time", seconds(metrics.total_ms));
+      Object.keys(metrics.steps_ms).forEach(function (step) {
+        addRow(list, STEP_NAMES[step] || step, seconds(metrics.steps_ms[step]));
+      });
+      addRow(list, "Language model", metrics.llm_calls + " call(s), " + metrics.total_tokens + " tokens (" +
+        metrics.input_tokens + " in, " + metrics.output_tokens + " out), " + seconds(metrics.llm_ms));
+      metrics.searches.forEach(function (usage) {
+        let value = usage.calls + " search(es), " + usage.requests + " request(s), " + seconds(usage.total_ms);
+        if (usage.credits) value += ", " + usage.credits + " credit(s)";
+        if (usage.failed_calls) value += ", " + usage.failed_calls + " failed";
+        addRow(list, usage.source === "web" ? "Web search" : "Wikipedia", value);
+      });
+      details.append(list);
+      box.append(details);
+      return box;
+    }
+
+    function renderResults(data) {
+      resultsBox.replaceChildren();
+      const heading = element("h2", "Fact-check results");
+      heading.id = "results-heading";
+      resultsBox.append(heading);
+
+      if (!data.results.length) {
+        resultsBox.append(element("p", "No factual claims were found in this text, so there was nothing to check.",
+          "summary"));
+      } else {
+        resultsBox.append(element("p", summarize(data.results), "summary"));
+        if (!data.rewritten) {
+          resultsBox.append(element("p", "The claim rewriter was unavailable, so sentences were checked as written.",
+            "note"));
+        }
+        const list = element("ol", undefined, "claims");
+        data.results.forEach(function (result) { list.append(renderClaim(result)); });
+        resultsBox.append(list);
+      }
+      resultsBox.append(renderRun(data.metrics));
+      resultsBox.hidden = false;
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+      resultsBox.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+
+    async function checkText(text) {
+      const response = await fetch(API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Accept": "application/json" },
+        body: JSON.stringify({ text: text }),
+      });
+      let body = null;
+      try {
+        body = await response.json();
+      } catch (error) {
+        throw new Error("The server sent an unreadable reply (status " + response.status + "). Try again.");
+      }
+      if (!response.ok || !body.success) {
+        throw new Error((body && body.message) || "The check failed (status " + response.status + "). Try again.");
+      }
+      return body.data;
+    }
+
+    async function handleSubmit(event) {
+      event.preventDefault();
+      if (submitButton.disabled) return;
+      const text = textArea.value.trim();
+      if (!text) {
+        showStatus("Paste or type some text to check first.", true);
+        textArea.focus();
+        return;
+      }
+      startWaiting();
+      try {
+        const data = await checkText(text);
+        statusBox.hidden = true;
+        renderResults(data);
+      } catch (error) {
+        const offline = error instanceof TypeError;
+        showStatus(offline ? "ClaimLens could not reach the server. Check that it is running, then try again."
+          : error.message, true);
+      } finally {
+        stopWaiting();
+      }
+    }
+
+    form.addEventListener("submit", handleSubmit);
+    textArea.addEventListener("input", updateCount);
+    textArea.addEventListener("keydown", function (event) {
+      if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) form.requestSubmit();
+    });
+    exampleButton.addEventListener("click", function () {
+      textArea.value = EXAMPLE_TEXT;
+      updateCount();
+      textArea.focus();
+    });
+    updateCount();
+  </script>
+</body>
+</html>

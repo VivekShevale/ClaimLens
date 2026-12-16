@@ -9,7 +9,7 @@ from tavily.errors import MissingAPIKeyError
 from app.config import settings
 from app.enums import EvidenceSource, FeverLabel, Verdict
 from app.exceptions import SearchLimitError, SearchNotConfiguredError
-from app.schemas.evidence_schema import ClaimEvidence, EvidencePassage, SourceDocument
+from app.schemas.evidence_schema import ClaimEvidence, EvidencePassage, SearchResult, SourceDocument
 from app.services import rerank_service
 from app.services.evidence_service import EvidenceService
 from app.services.nli_service import NliService
@@ -46,19 +46,19 @@ def fake_nli_predict(claim: str, evidence: list[str]) -> torch.Tensor:
     return torch.tensor([[0.97, 0.01, 0.02]] + [[0.1, 0.1, 0.8]] * (len(evidence) - 1))
 
 
-def fake_wikipedia_search(query: str) -> list[SourceDocument]:
-    return [PAGE]
+def fake_wikipedia_search(query: str) -> SearchResult:
+    return SearchResult(documents=[PAGE], requests=2)
 
 
-def empty_search(query: str) -> list[SourceDocument]:
-    return []
+def empty_search(query: str) -> SearchResult:
+    return SearchResult(documents=[], requests=1, credits=1.0)
 
 
-def limited_search(query: str) -> list[SourceDocument]:
+def limited_search(query: str) -> SearchResult:
     raise SearchLimitError()
 
 
-def unconfigured_search(query: str) -> list[SourceDocument]:
+def unconfigured_search(query: str) -> SearchResult:
     raise SearchNotConfiguredError()
 
 
@@ -68,8 +68,8 @@ class FixedSearch:
     def __init__(self, documents: list[SourceDocument]) -> None:
         self.documents = documents
 
-    def search(self, query: str) -> list[SourceDocument]:
-        return self.documents
+    def search(self, query: str) -> SearchResult:
+        return SearchResult(documents=self.documents, requests=1)
 
 
 class LimitedTavilyClient:
@@ -129,7 +129,7 @@ def test_wikipedia_sentences_quoting_the_claim_are_kept(monkeypatch: pytest.Monk
 
 class MalformedTavilyClient:
     def search(self, *args: object, **kwargs: object) -> dict:
-        return {"results": [
+        return {"usage": {"credits": 1}, "results": [
             {"title": "No URL", "content": "Some text about the claim."},
             {"url": "https://example.org/a", "title": None, "content": None, "raw_content": None},
         ]}
@@ -137,10 +137,11 @@ class MalformedTavilyClient:
 
 def test_web_search_skips_results_without_a_url(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(WebSearchService, "get_client", MalformedTavilyClient)
-    documents = WebSearchService.search("claim")
-    assert [(document.url, document.title, document.text) for document in documents] == [
+    result = WebSearchService.search("claim")
+    assert [(document.url, document.title, document.text) for document in result.documents] == [
         ("https://example.org/a", "https://example.org/a", ""),
     ]
+    assert (result.requests, result.credits) == (1, 1.0)
 
 
 class MissingKeyTavilyClient:
@@ -200,6 +201,10 @@ def test_failing_source_is_skipped_and_named(monkeypatch: pytest.MonkeyPatch) ->
     evidence = EvidenceService.gather_evidence("The Eiffel Tower is in Paris.")
     assert len(evidence.sentences) == 3
     assert evidence.failed_sources == [EvidenceSource.WEB]
+    wikipedia, web = evidence.searches
+    assert (wikipedia.source, wikipedia.requests, wikipedia.failed) == (EvidenceSource.WIKIPEDIA, 2, False)
+    assert (web.source, web.requests, web.credits, web.failed) == (EvidenceSource.WEB, 1, 0.0, True)
+    assert wikipedia.duration_ms >= 0
 
 
 def test_claim_without_evidence_is_not_enough_evidence(monkeypatch: pytest.MonkeyPatch) -> None:

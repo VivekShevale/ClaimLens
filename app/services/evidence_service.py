@@ -1,5 +1,6 @@
 """Evidence check for one claim: search, keep the most relevant sentences, weigh them with NLI."""
 
+import time
 from operator import itemgetter
 
 import torch
@@ -19,6 +20,7 @@ from app.constants import (
     SCORE_DECIMALS,
     SINGLE_REFUTE_MIN_CONFIDENCE,
     STOPWORDS,
+    TIME_DECIMALS,
     WORD_RE,
 )
 from app.enums import EvidenceSource, FeverLabel, Verdict
@@ -34,6 +36,8 @@ from app.schemas.evidence_schema import (
     ClaimEvidence,
     EvidencePassage,
     RankedSentence,
+    SearchCall,
+    SearchResult,
     SourceDocument,
 )
 from app.services.nli_service import NliService
@@ -59,7 +63,7 @@ class EvidenceService:
     """Checks one claim against evidence from Wikipedia and the web."""
 
     @staticmethod
-    def search_source(source: EvidenceSource, query: str) -> list[SourceDocument]:
+    def search_source(source: EvidenceSource, query: str) -> SearchResult:
         if source == EvidenceSource.WIKIPEDIA:
             return WikipediaService.search(query)
         return WebSearchService.search(query)
@@ -110,23 +114,43 @@ class EvidenceService:
         return sentence.source == EvidenceSource.WEB and EvidenceService.quotes_claim(sentence.text, claim_words)
 
     @staticmethod
+    def timed_search(source: EvidenceSource, query: str) -> tuple[SearchResult | None, SearchCall]:
+        """Search one source and record what it cost; a failing source returns no result."""
+        started = time.perf_counter()
+        try:
+            result = EvidenceService.search_source(source, query)
+        except SEARCH_ERRORS as exc:
+            logger.warning("action=evidence.gather status=failed source=%s reason=%s", source.value, exc.error_code)
+            result = None
+        duration_ms = round((time.perf_counter() - started) * 1000, TIME_DECIMALS)
+        call = SearchCall(
+            source=source,
+            duration_ms=duration_ms,
+            # How far a failed search got is unknown; it made at least one request.
+            requests=result.requests if result else 1,
+            credits=result.credits if result else 0.0,
+            failed=result is None,
+        )
+        return result, call
+
+    @staticmethod
     def gather_evidence(claim: str) -> ClaimEvidence:
         """Search every source for the claim and split the pages into sentences; a failing source is skipped."""
         documents = []
-        failed_sources = []
+        searches = []
         for source in EvidenceSource:
-            try:
-                documents += EvidenceService.search_source(source, claim[:MAX_CLAIM_CHARS])
-            except SEARCH_ERRORS as exc:
-                logger.warning("action=evidence.gather status=failed source=%s reason=%s", source.value, exc.error_code)
-                failed_sources.append(source)
+            result, call = EvidenceService.timed_search(source, claim[:MAX_CLAIM_CHARS])
+            searches.append(call)
+            if result:
+                documents += result.documents
+        failed_sources = [call.source for call in searches if call.failed]
         claim_words = EvidenceService.content_words(claim)
         sentences = [
             sentence for sentence in EvidenceService.split_documents(documents)
             if not EvidenceService.is_report_about_claim(sentence, claim_words)
         ]
         logger.info("action=evidence.gather status=success pages=%s sentences=%s", len(documents), len(sentences))
-        return ClaimEvidence(claim=claim, sentences=sentences, failed_sources=failed_sources)
+        return ClaimEvidence(claim=claim, sentences=sentences, failed_sources=failed_sources, searches=searches)
 
     @staticmethod
     def passage_text(sentence: SourceDocument) -> str:

@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     llm_model: str = "gemini-2.5-flash"
     llm_timeout_seconds: float = 60.0
     llm_max_retries: int = 2
+    # JSON list in .env, e.g. CORS_ORIGINS=["http://localhost:5173"]; empty when the page is served by this app.
+    cors_origins: list[str] = []
+    api_docs_enabled: bool = True
 
     @field_validator("log_level", mode="before")
     @classmethod

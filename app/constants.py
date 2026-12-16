@@ -46,6 +46,7 @@ MIN_SENTENCE_WORDS = 4
 # Keeps 94% of factual sentences on ClaimBuster validation; a missed claim costs more than an extra check.
 DEFAULT_MIN_FACTUAL = 0.3
 SCORE_DECIMALS = 3
+TIME_DECIMALS = 1
 
 LOG_FORMAT = "%(asctime)s | %(levelname)s | %(name)s | %(message)s"
 LOG_FILE_MAX_BYTES = 5 * 1024 * 1024
@@ -155,6 +156,14 @@ STOPWORDS = frozenset({
     "this", "to", "was", "were", "which", "who", "with",
 })
 
+APP_NAME = "ClaimLens"
+# Longer texts take minutes and many paid searches; the CLI has no limit.
+MAX_TEXT_CHARS = 5000
+# Each check loads the models and spends search credits, so only a few run at once and the rest wait.
+MAX_CONCURRENT_CHECKS = 2
+REQUEST_ID_HEADER = "X-Request-ID"
+REQUEST_ID_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
+
 REPORT_HEADING = "## Fact-check report"
 REPORT_NO_CLAIMS = "The text has no factual claims to check."
 REPORT_NOT_REWRITTEN = "_The claim rewriter was unavailable, so the sentences were checked as written._"
@@ -165,6 +174,15 @@ REPORT_SEARCH_FAILED = "- The evidence search failed, so the claim could not be 
 REPORT_FAILED_SOURCES = "**Note:** {sources} search failed for this claim."
 REPORT_NO_SOURCES = "none"
 REPORT_MAX_QUOTES = 2
+
+RUN_TIME_SUMMARY = "Time: {total:.1f} s ({steps})"
+RUN_STEP_TIME = "{step} {seconds:.1f} s"
+RUN_SEARCH_SUMMARY = "Search: {sources}"
+RUN_SOURCE_USAGE = "{source} {calls} search(es), {requests} request(s), {credits:g} credit(s), {seconds:.1f} s"
+RUN_SOURCE_FAILURES = " ({failed} failed)"
+RUN_TOKEN_SUMMARY = (
+    "Tokens: {calls} LLM call(s) in {seconds:.1f} s, {input} in, {output} out ({reasoning} reasoning), {total} total"
+)
 
 NLI_MAX_TOKENS = 256
 RERANK_MAX_TOKENS = 256

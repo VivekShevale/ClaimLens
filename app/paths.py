@@ -10,6 +10,8 @@ PROCESSED_DIR = DATA_DIR / "processed"
 MODELS_DIR = ROOT / "models"
 REPORTS_DIR = ROOT / "reports"
 LOGS_DIR = ROOT / "logs"
+TEMPLATES_DIR = ROOT / "app" / "templates"
+INDEX_PAGE = TEMPLATES_DIR / "index.html"
 ENV_FILE = ROOT / ".env"
 
 CLAIMBUSTER_RAW = RAW_DIR / "claimbuster"

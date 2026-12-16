@@ -15,17 +15,21 @@ from app.constants import (
     SEARCH_WORKERS,
 )
 from app.exceptions import (
+    AppException,
     LlmNotConfiguredError,
     LlmRateLimitError,
     ServiceTimeoutError,
     ServiceUnavailableError,
     UpstreamServiceError,
 )
-from app.schemas.pipeline_schema import FactCheckState
+from app.schemas.pipeline_schema import FactCheckRun, FactCheckState
 from app.services.claim_service import ClaimService
 from app.services.evidence_service import EvidenceService
+from app.services.nli_service import NliService
 from app.services.report_service import ReportService
+from app.services.rerank_service import RerankService
 from app.utils.log_utils import LogUtils
+from app.utils.run_tracker import RunTracker
 
 logger = LogUtils.get_logger(__name__)
 
@@ -109,10 +113,42 @@ class FactCheckPipeline:
         return graph.compile()
 
     @staticmethod
-    def run(text: str) -> str:
-        """Fact-check a text and return the Markdown report."""
-        state = FactCheckPipeline.build_graph().invoke({"text": text})
+    def run(text: str) -> FactCheckRun:
+        """Fact-check a text; returns the Markdown report with the run's time and token usage."""
+        tracker = RunTracker()
+        try:
+            state = FactCheckPipeline.build_graph().invoke({"text": text}, config={"callbacks": [tracker]})
+        except AppException as exc:
+            # The state is lost with the error, so search usage cannot be reported here.
+            metrics = tracker.metrics(searches=[])
+            logger.error(
+                "action=pipeline.run status=failed reason=%s duration_ms=%s steps_ms=%s total_tokens=%s",
+                exc.error_code, metrics.total_ms, metrics.steps_ms, metrics.total_tokens,
+            )
+            raise
+        searches = [call for evidence in state.get("evidence", []) for call in evidence.searches]
+        metrics = tracker.metrics(searches)
+        search_summary = {usage.source.value: usage.model_dump(exclude={"source"}) for usage in metrics.searches}
         verdicts = Counter(result.verdict.value for result in state.get("results", []))
-        claims = len(state.get("claims", []))
-        logger.info("action=pipeline.run status=success claims=%s verdicts=%s", claims, dict(verdicts))
-        return state["report"]
+        logger.info(
+            "action=pipeline.run status=success duration_ms=%s steps_ms=%s claims=%s verdicts=%s llm_calls=%s "
+            "llm_ms=%s input_tokens=%s output_tokens=%s reasoning_tokens=%s total_tokens=%s searches=%s",
+            metrics.total_ms, metrics.steps_ms, len(state.get("claims", [])), dict(verdicts), metrics.llm_calls,
+            metrics.llm_ms, metrics.input_tokens, metrics.output_tokens, metrics.reasoning_tokens,
+            metrics.total_tokens, search_summary,
+        )
+        return FactCheckRun(
+            report=state["report"],
+            rewritten=state.get("rewritten", True),
+            results=state.get("results", []),
+            metrics=metrics,
+        )
+
+    @staticmethod
+    def warm_up() -> None:
+        """Load the models and build the graph, so the first check does not wait for them."""
+        ClaimService.get_classifier()
+        RerankService.get_model()
+        NliService.get_label_order()
+        FactCheckPipeline.build_graph()
+        logger.info("action=pipeline.warm_up status=success")

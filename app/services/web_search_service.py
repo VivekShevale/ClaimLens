@@ -17,7 +17,7 @@ from app.exceptions import (
     ServiceUnavailableError,
     UpstreamServiceError,
 )
-from app.schemas.evidence_schema import SourceDocument
+from app.schemas.evidence_schema import SearchResult, SourceDocument
 from app.utils.log_utils import LogUtils
 from app.utils.text_utils import TextUtils
 
@@ -43,6 +43,7 @@ class WebSearchService:
                 exclude_domains=WEB_SEARCH_EXCLUDED_DOMAINS,
                 include_raw_content="text",
                 timeout=settings.http_timeout_seconds,
+                include_usage=True,
             )
         except UsageLimitExceededError as exc:
             logger.warning("action=web.search status=failed reason=usage_limit")
@@ -64,9 +65,10 @@ class WebSearchService:
             raise ServiceUnavailableError() from exc
 
     @staticmethod
-    def search(query: str) -> list[SourceDocument]:
-        """Return the top web pages for a query: the full page text when Tavily has it, else its snippet."""
-        results = WebSearchService.run_search(query).get("results", [])
+    def search(query: str) -> SearchResult:
+        """Return the top web pages for a query (full text when Tavily has it, else the snippet) and credits used."""
+        response = WebSearchService.run_search(query)
+        results = response.get("results", [])
         # A result without a URL cannot be cited, so it is skipped.
         documents = [
             SourceDocument(
@@ -78,5 +80,10 @@ class WebSearchService:
             for result in results
             if isinstance(result, dict) and result.get("url")
         ]
-        logger.info("action=web.search status=success pages=%s", len(documents))
-        return documents
+        usage = response.get("usage") or {}
+        credits = float(usage.get("credits") or 0)
+        logger.info(
+            "action=web.search status=success pages=%s credits=%s request_id=%s",
+            len(documents), credits, response.get("request_id"),
+        )
+        return SearchResult(documents=documents, requests=1, credits=credits)

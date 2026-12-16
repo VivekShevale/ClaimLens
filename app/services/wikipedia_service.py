@@ -14,7 +14,7 @@ from app.exceptions import (
     ServiceUnavailableError,
     UpstreamServiceError,
 )
-from app.schemas.evidence_schema import SourceDocument
+from app.schemas.evidence_schema import SearchResult, SourceDocument
 from app.utils.log_utils import LogUtils
 
 logger = LogUtils.get_logger(__name__)
@@ -67,13 +67,16 @@ class WikipediaService:
         return pages[0].get("extract", "") if pages else ""
 
     @staticmethod
-    def search(query: str) -> list[SourceDocument]:
-        """Return the top Wikipedia pages for a query as plain-text documents."""
+    def search(query: str) -> SearchResult:
+        """Return the top Wikipedia pages for a query as plain-text documents, with the number of API requests."""
         documents = []
-        for title in WikipediaService.search_titles(query):
+        titles = WikipediaService.search_titles(query)
+        for title in titles:
             text = WikipediaService.get_page_text(title)
             if text:
                 url = WIKIPEDIA_PAGE_URL.format(quote(title.replace(" ", "_")))
                 documents.append(SourceDocument(title=title, url=url, text=text, source=EvidenceSource.WIKIPEDIA))
-        logger.info("action=wikipedia.search status=success pages=%s", len(documents))
-        return documents
+        # One request finds the titles, then one per page fetches its text.
+        requests = 1 + len(titles)
+        logger.info("action=wikipedia.search status=success pages=%s requests=%s", len(documents), requests)
+        return SearchResult(documents=documents, requests=requests)
